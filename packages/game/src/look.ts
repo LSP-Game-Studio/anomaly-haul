@@ -112,8 +112,8 @@ export function applyLook(r: Renderer): void {
   r.post.palette = 0;
   r.post.paper = 0;
   r.post.vignette = 0.94;
-  r.post.vignetteInner = 0.4;
-  r.post.vignetteOuter = 0.7;
+  r.post.vignetteInner = 0.52;
+  r.post.vignetteOuter = 1.0;
   r.post.vignetteColor = [0.004, 0.006, 0.01];
   r.bloom.strength = 0.75;
   r.bloom.threshold = 1.05;

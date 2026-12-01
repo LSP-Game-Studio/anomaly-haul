@@ -24,6 +24,7 @@ export class Effects {
   private readonly orb: Mesh;
   private readonly coin: Mesh;
   private readonly torch: PointLight;
+  private readonly sight: Beam;
   private frostRing: GroundMark | null = null;
   private gravityCone: GroundMark | null = null;
   private shake = 0;
@@ -41,6 +42,8 @@ export class Effects {
     this.orb = r.createMesh(buildMesh(box([0.42, 0.42, 0.42], { col: [1, 1, 1], bevel: 0.12 }), 'drop-orb', { ao: false }), [glow]);
     this.coin = r.createMesh(buildMesh(box([0.22, 0.08, 0.14], { col: [1, 1, 1] }), 'cash', { ao: false }), [glow]);
     this.torch = r.lights.add({ position: [0, 3, 0], color: [1, 0.96, 0.88], intensity: 0.85, radius: 15 });
+    // 枪上的指示激光：细细的一道，告诉你这一枪往哪去
+    this.sight = r.beams.add({ color: [0.3, 1.2, 1.5], width: 0.05, opacity: 0 });
   }
 
   /** 一局开始：清场 */
@@ -242,9 +245,12 @@ export class Effects {
         case 'wave':
           this.sound.play('wave');
           break;
-        case 'spotted':
+        case 'spotted': {
+          const e = raid.enemies.find((x) => x.id === ev.enemy);
+          if (e !== undefined && e.visible) this.text('!', e.x, e.y, 2.4, [1, 0.8, 0.2], 0.036, true);
           this.sound.play('spotted', 0.4);
           break;
+        }
         case 'exfilStart':
           this.sound.play('exfil');
           break;
@@ -392,15 +398,26 @@ export class Effects {
       this.gravityCone = null;
     }
 
+    // 指示激光：从枪口到墙（或者射程尽头）
+    if (raid.over === null && p.frozen <= 0) {
+      const dx = Math.cos(p.aim);
+      const dy = Math.sin(p.aim);
+      const reach = Math.min(17, raycast(raid.map, pos[0], pos[2], dx, dy, 17).dist);
+      this.sight.set(pos[0] + dx * 0.9, 1.28, pos[2] + dy * 0.9, pos[0] + dx * reach, 1.28, pos[2] + dy * reach);
+      this.sight.opacity = p.reloading > 0 ? 0.08 : 0.3;
+    } else this.sight.opacity = 0;
+
     // 手电：跟着主角的一盏灯；静默黑匣背着时照得近
     const vision = has(raid, 'silence') ? RULES.silence.vision : 19;
     this.torch.setPosition(pos[0] + Math.cos(p.aim) * 1.5, 3.2, pos[2] + Math.sin(p.aim) * 1.5);
     this.torch.radius = vision * 0.85;
     this.torch.intensity = 0.85;
-    // 暗角收放：看得见多远，亮的那一圈就多大（一屏的高度约合 22 米）
-    const inner = Math.min(0.4, (vision / 19) * 0.4);
-    r.post.vignetteInner += (inner - r.post.vignetteInner) * Math.min(1, dt * 4);
-    r.post.vignetteOuter = r.post.vignetteInner + 0.3;
+    // 暗角收放：看得见多远，亮的那一圈就多大。一屏的高度约合地面上 18 米；圈从视野的一半开始暗、到视野的尽头全黑
+    const span = 2 * r.camera.distance * Math.tan(r.camera.fov / 2);
+    const inner = (vision / span) * 0.5;
+    const k = Math.min(1, dt * 4);
+    r.post.vignetteInner += (inner - r.post.vignetteInner) * k;
+    r.post.vignetteOuter += ((vision / span) * 0.97 - r.post.vignetteOuter) * k;
 
     // 震屏、受伤的红边
     this.shake = Math.max(0, this.shake - dt * 0.06);

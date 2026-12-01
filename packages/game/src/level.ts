@@ -16,6 +16,7 @@ const mul = (c: Vec3, k: number): Col => [c[0] * k, c[1] * k, c[2] * k];
 interface PodView {
   core: Instance;
   light: PointLight;
+  ring: GroundMark;
   opened: boolean;
 }
 
@@ -48,12 +49,20 @@ export class Level {
   /** 地面和墙 */
   private buildShell(): void {
     const map = this.map;
+    // 门洞：小块的走廊（不到 5 格）
+    const doors = new Set<number>();
+    for (const h of map.halls) {
+      if ((h.x1 - h.x0 + 1) * (h.y1 - h.y0 + 1) > 4) continue;
+      for (let j = h.y0; j <= h.y1; j++) for (let i = h.x0; i <= h.x1; i++) doors.add(j * map.w + i);
+    }
     const floor = new Geo();
     for (let j = 0; j < map.h; j++) {
       for (let i = 0; i < map.w; i++) {
         if (cellSolid(map, i, j)) continue;
         const z = ZONE_LOOK[zoneAt(map, (i + 0.5) * CELL, (j + 0.5) * CELL)];
-        const col = ((i + j) & 1) === 0 ? z.floorA : z.floorB;
+        const door = doors.has(j * map.w + i);
+        const base = ((i + j) & 1) === 0 ? z.floorA : z.floorB;
+        const col = door ? mul(base, 1.55) : base;
         const x0 = i * CELL;
         const x1 = x0 + CELL;
         const z0 = j * CELL;
@@ -108,7 +117,16 @@ export class Level {
       this.statics.push(r.addStatic(podBase, { matrix: m4(slot.x, 0, slot.y), castShadow: true }));
       const core = r.addStatic(this.podCoreMesh, { matrix: m4(slot.x, 0, slot.y), castShadow: false });
       const light = r.lights.add({ position: [slot.x, 1.4, slot.y], color: [1, 1, 1], intensity: 0, radius: 7 });
-      this.pods.push({ core, light, opened: false });
+      // 舱脚下的一圈警戒线（档的颜色）：远远就认得出这里有东西
+      const ring = r.marks.add({ kind: 'ring', x: slot.x, y: slot.y, inner: 1.25, outer: 1.5 }, { color: [1, 1, 1], pattern: 'zone', opacity: 0, interior: 0.6, fadeIn: 0 });
+      this.pods.push({ core, light, ring, opened: false });
+      if (slot.tier === 'altar') {
+        // 祭坛：垫高的八角台
+        const dais = new Geo();
+        dais.add(cyl({ r0: 2.3, r1: 2.1, h: 0.1, sides: 8, col: [0.3, 0.14, 0.16], capCol: [0.42, 0.18, 0.22] }));
+        dais.add(cyl({ r0: 1.5, r1: 1.4, h: 0.08, sides: 8, col: [0.5, 0.2, 0.26], capCol: [0.6, 0.24, 0.32] }).translate(0, 0.1, 0));
+        this.statics.push(r.addStatic(r.createMesh(buildMesh(dais, 'altar-dais', { ao: false }), [this.toon]), { matrix: m4(slot.x, 0, slot.y), castShadow: false, terrain: true }));
+      }
     }
     const crateGeo = new Geo();
     crateGeo.add(box([0.95, 0.7, 0.7], { col: [0.2, 0.32, 0.26], colTop: [0.28, 0.44, 0.36], base: true, bevel: 0.05 }));
@@ -156,6 +174,8 @@ export class Level {
       v.core.setTint(g[0] * 1.9, g[1] * 1.9, g[2] * 1.9);
       v.light.color = g;
       v.light.intensity = 1.5;
+      v.ring.setColor(g[0] * 1.4, g[1] * 1.4, g[2] * 1.4);
+      v.ring.opacity = 0.55;
     });
     for (const c of this.crates) {
       c.opened = false;
@@ -185,6 +205,7 @@ export class Level {
         v.opened = true;
         v.core.visible = false;
         v.light.intensity = 0;
+        v.ring.opacity = 0.12;
       } else if (!pod.opened) v.light.intensity = 1.3 + 0.35 * Math.sin(time * 2.4 + i);
     });
     raid.crates.forEach((c, i) => {
