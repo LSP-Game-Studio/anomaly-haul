@@ -37,7 +37,11 @@ export const SIDEARM = {
 } as const;
 
 export const INTERACT = {
-  reach: 1.7,
+  reach: 1.9,
+  /** 收容舱、补给箱、配电柜挡人的半径（子弹不挡） */
+  podRadius: 0.72,
+  crateRadius: 0.55,
+  switchRadius: 0.6,
   podSeconds: 1.5,
   crateSeconds: 0.6,
   switchSeconds: 1,

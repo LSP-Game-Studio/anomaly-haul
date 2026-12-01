@@ -227,7 +227,9 @@ export class Game {
       this.mouse.x = x;
       this.mouse.y = y;
       const used = this.ui.pointer({ type: 'down', id: e.pointerId, x, y, device: device(e), time: this.time });
-      if (!used && e.button === 0) this.mouse.down = true;
+      // 局里：只有点在能按的控件上（背包卡、暂停的按钮）才不算开火——读数面板、小地图挡在准星下面时照样打得出去
+      const blocked = this.mode === 'raid' ? this.overControl(x, y) : used;
+      if (!blocked && e.button === 0) this.mouse.down = true;
       c.focus();
       e.preventDefault();
     });
@@ -279,6 +281,16 @@ export class Game {
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+  }
+
+  /** 指针是不是在局里能按的控件上 */
+  private overControl(x: number, y: number): boolean {
+    if (this.hud.paused) return true;
+    for (const id of ['pack-0', 'pack-1', 'pack-2', 'pack-3', 'case-0', 'case-1']) {
+      const p = this.ui.find(id);
+      if (p !== null && p.visible && x >= p.x && x < p.x + p.width && y >= p.y && y < p.y + p.height) return true;
+    }
+    return false;
   }
 
   private readInput(raid: Raid): Input {
@@ -455,7 +467,8 @@ export class Game {
               : {
                   seed: raid.seed,
                   time: raid.time,
-                  player: { x: raid.player.x, y: raid.player.y, hp: raid.player.hp, frozen: raid.player.frozen, heat: raid.player.heat, still: raid.player.still, ammo: raid.player.ammo },
+                  shots: raid.stats.shots,
+                  player: { x: raid.player.x, y: raid.player.y, aim: raid.player.aim, reloading: raid.player.reloading, hp: raid.player.hp, frozen: raid.player.frozen, heat: raid.player.heat, still: raid.player.still, ammo: raid.player.ammo },
                   pack: raid.pack.map((i) => i.id),
                   sealed: raid.sealed.map((i) => i.id),
                   pods: raid.pods.map((p) => ({ x: p.x, y: p.y, anomaly: p.anomaly, opened: p.opened })),

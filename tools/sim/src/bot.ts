@@ -199,7 +199,7 @@ export class Bot {
       const d = Math.hypot(goal.x - p.x, goal.y - p.y);
       // 没人：朝着走的方向看；顺手换弹
       if (p.ammo < SIDEARM.mag * 0.6 && p.reloading <= 0) inp.reload = true;
-      const reach = goal.kind === 'exfil' ? (goal.hold ? 0.5 : goal.radius * 0.5) : 1.15;
+      const reach = goal.kind === 'exfil' ? (goal.hold ? 0.5 : goal.radius * 0.5) : 1.5;
       const last = this.crumbs[this.crumbs.length - 1];
       if (last === undefined || Math.hypot(last.x - p.x, last.y - p.y) >= 2) {
         this.crumbs.push({ x: p.x, y: p.y });

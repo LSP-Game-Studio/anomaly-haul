@@ -487,6 +487,27 @@ function spawnSquad(raid: Raid, kinds: readonly EnemyKind[], reason: 'watch' | '
   raid.events.push({ type: 'wave', reason, count: kinds.length });
 }
 
+/** 摆在地上的东西（收容舱、补给箱、配电柜）挡人：把圆推出去。原地改 p */
+function resolveProps(raid: Raid, p: { x: number; y: number }, r: number): void {
+  const push = (x: number, y: number, pr: number): void => {
+    const dx = p.x - x;
+    const dy = p.y - y;
+    const min = pr + r;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= min * min) return;
+    const d = Math.sqrt(d2);
+    if (d < 1e-6) {
+      p.x = x + min;
+      return;
+    }
+    p.x = x + (dx / d) * min;
+    p.y = y + (dy / d) * min;
+  };
+  for (const pod of raid.pods) push(pod.x, pod.y, INTERACT.podRadius);
+  for (const c of raid.crates) push(c.x, c.y, INTERACT.crateRadius);
+  push(raid.map.powerSwitch.x, raid.map.powerSwitch.y, INTERACT.switchRadius);
+}
+
 // ───────────────────────── 伤害 ─────────────────────────
 
 function hurtPlayer(raid: Raid, raw: number, cause: DeathCause, o: { back?: boolean; echo?: boolean; pierce?: boolean; unseen?: boolean } = {}): number {
@@ -790,6 +811,7 @@ function stepPlayer(raid: Raid, input: Input): void {
       p.x += mx * speed * DT;
       p.y += my * speed * DT;
     }
+    resolveProps(raid, p, PLAYER.radius);
     resolveCircle(raid.map, p, PLAYER.radius);
   }
   p.speed = Math.hypot(p.x - ox, p.y - oy) / DT;
@@ -1248,7 +1270,10 @@ function stepEnemies(raid: Raid): void {
       } else e.angle += Math.sin((raid.time + e.id) * 0.7) * DT * 0.8;
     } else e.angle += DT * 0.6;
 
-    if (e.moving) resolveCircle(map, e, s.radius);
+    if (e.moving) {
+      resolveProps(raid, e, s.radius);
+      resolveCircle(map, e, s.radius);
+    }
   }
 
   // 敌人之间别叠在一起

@@ -36,6 +36,44 @@ try {
   await sleep(300);
   expect((await state()).paused === false, '点"继续"回到局里');
 
+  console.log('真的键鼠：D 往右走、鼠标瞄右边、左键开火、空格冲刺、R 换弹');
+  await run(`window.__game.clearEnemies()`);
+  s = await state();
+  const x0 = s.raid.player.x;
+  await page.mouse.move(1150, 430);
+  await page.keyboard.down('KeyD');
+  await sleep(500);
+  await page.keyboard.up('KeyD');
+  s = await state();
+  expect(s.raid.player.x > x0 + 1, `按 D 往右走了（${(s.raid.player.x - x0).toFixed(1)} 米）`);
+  expect(Math.abs(s.raid.player.aim) < 0.5, `朝着鼠标的方向（朝向 ${s.raid.player.aim.toFixed(2)} 弧度）`);
+  await page.mouse.down();
+  await sleep(600);
+  await page.mouse.up();
+  s = await state();
+  expect(s.raid.shots >= 2, `按住左键开了枪（${s.raid.shots} 枪）`);
+  const x1 = s.raid.player.x;
+  await page.keyboard.down('KeyD');
+  await page.keyboard.press('Space');
+  await sleep(350);
+  await page.keyboard.up('KeyD');
+  s = await state();
+  expect(s.raid.player.x > x1 + 2.5, `空格冲刺（0.35 秒走了 ${(s.raid.player.x - x1).toFixed(1)} 米）`);
+  await page.keyboard.press('KeyR');
+  await sleep(200);
+  s = await state();
+  expect(s.raid.player.reloading > 0, 'R 换弹');
+  await sleep(1500);
+  s = await state();
+  // 准星压在右边的读数面板 / 小地图上也打得出去
+  const before2 = s.raid.shots;
+  await page.mouse.move(1450, 420);
+  await page.mouse.down();
+  await sleep(400);
+  await page.mouse.up();
+  s = await state();
+  expect(s.raid.shots > before2, '准星压在小地图上照样开火');
+
   console.log('开舱：霜冻心核');
   const pod0 = s.raid.pods[0];
   await run(`window.__game.clearEnemies(); window.__game.teleport(${pod0.x + 1.1}, ${pod0.y + 0.3})`);
