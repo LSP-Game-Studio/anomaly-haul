@@ -15,7 +15,8 @@
     "shot": "node engine/tools/shot/shot.mjs",
     "sim": "tsx tools/sim/src/cli.ts",
     "qa": "node apps/web/qa/raid.mjs",
-    "qa:gallery": "node apps/web/qa/gallery.mjs"
+    "qa:gallery": "node apps/web/qa/gallery.mjs",
+    "deploy:web": "pnpm check && pnpm build && pnpm dlx firebase-tools@15 deploy --only hosting --non-interactive"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

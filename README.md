@@ -29,6 +29,8 @@ pnpm dev          # http://localhost:5181
 
 地址参数：`?seed=7` 固定种子 · `?mute=1` 静音 · `?fresh=1` 不读存档。
 
+线上试玩：<https://anomaly-haul.web.app>（Firebase Hosting；手动发布：`pnpm deploy:web`，要先 `firebase login`）。
+
 ## 检查
 
 ```sh
