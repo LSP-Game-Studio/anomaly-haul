@@ -1,0 +1,501 @@
+// 异常回收局的外壳：把内核（@haul/kernel）接上画面、界面、声音和输入。
+//   局外（hideout）：简报 / 结算、图鉴、军械库 → "潜入"开一局
+//   局内（raid）：键鼠 → Input → 内核按 60 Hz 走 → 事件换成特效和提示 → 场景、HUD 按插值画
+//   一局结束（撤离 / 阵亡）：停一拍 → 结算进局外存档（localStorage）→ 回局外
+//
+// 地址参数：?seed=数字 固定这一局的种子；?mute=1 静音；?fresh=1 不读存档。
+// 调试：window.__game（state / start / teleport / give / hold / bot / tap / tab……见 GameApi），自检脚本（apps/web/qa）用它开一局照剧本走。
+import type { FrameClock, Renderer } from '@dream/engine';
+import { createCanvasMeasure, createUi } from '@dream/ui';
+import type { Ui } from '@dream/ui';
+import { ANOMALIES, DT, EXFIL_NAME, buy, createRaid, emptyInput, haulValue, loadMeta, saveMeta, settle, spawnEnemy, step } from '@haul/kernel';
+import type { AnomalyId, EnemyKind, GearId, Input, Meta, Raid, RaidEvent } from '@haul/kernel';
+import { Bot } from '@haul/sim';
+import type { BotPlan } from '@haul/sim';
+import { Actors } from './actors';
+import { Effects, FLOAT_GLYPHS } from './fx';
+import { Hud } from './hud';
+import { Level } from './level';
+import { FONT, applyLook } from './look';
+import { Screens } from './screens';
+import type { LastRaid, Tab } from './screens';
+import { Sound } from './sound';
+import { GLYPHS } from './uikit';
+
+export interface KeyValue {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+export interface GameOptions {
+  renderer: Renderer;
+  canvas: HTMLCanvasElement;
+  kv: KeyValue;
+  params: URLSearchParams;
+}
+
+/** window.__game：调试和自检脚本用 */
+export interface GameApi {
+  /** 现在的状态摘要（能 JSON 化） */
+  state(): Record<string, unknown>;
+  /** 开一局；pods 指定八个收容舱各放什么 */
+  start(seed?: number, pods?: AnomalyId[]): void;
+  teleport(x: number, y: number): void;
+  give(id: AnomalyId): void;
+  /** 接下来 seconds 秒按这个输入走（盖过键鼠） */
+  hold(input: Partial<Input>, seconds: number): void;
+  spawn(kind: EnemyKind, x: number, y: number): number;
+  clearEnemies(): void;
+  /** 交给机器人打（null = 还给键鼠） */
+  bot(plan: BotPlan | null): void;
+  /** 点一下带 id 的控件 */
+  tap(id: string): boolean;
+  tab(t: Tab): void;
+  /** 改局外存档（经费、图鉴）：测军械库用 */
+  grant(cash: number, codex?: AnomalyId[]): void;
+  readonly raid: Raid | null;
+  readonly meta: Meta;
+  readonly mode: string;
+}
+
+const SAVE_KEY = 'anomaly-haul.meta';
+
+export class Game {
+  readonly r: Renderer;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly ui: Ui;
+  private readonly level: Level;
+  private readonly actors: Actors;
+  private readonly fx: Effects;
+  private readonly hud: Hud;
+  private readonly screens: Screens;
+  readonly sound: Sound;
+  private readonly kv: KeyValue;
+  meta: Meta;
+  raid: Raid | null = null;
+  mode: 'hideout' | 'raid' = 'hideout';
+  private last: LastRaid | null = null;
+  private clock: FrameClock | null = null;
+  private acc = 0;
+  private time = 0;
+  private overT = 0;
+  private cssW = 0;
+  private cssH = 0;
+  private scale = 1;
+  private readonly keys = new Set<string>();
+  private readonly mouse = { x: 0, y: 0, down: false };
+  private readonly edge = emptyInput();
+  private readonly input = emptyInput();
+  private override: { input: Partial<Input>; until: number } | null = null;
+  private pilot: Bot | null = null;
+  private readonly fixedSeed: number | null;
+  private raidCount = 0;
+  private camX = 0;
+  private camY = 0;
+  framesDrawn = 0;
+
+  private constructor(o: GameOptions) {
+    this.r = o.renderer;
+    this.canvas = o.canvas;
+    this.kv = o.kv;
+    const seed = o.params.get('seed');
+    this.fixedSeed = seed !== null && seed !== '' ? Number(seed) : null;
+    this.meta = loadMeta(o.params.get('fresh') === '1' ? null : this.kv.getItem(SAVE_KEY));
+    this.sound = new Sound(o.params.get('mute') === '1');
+    this.ui = createUi({ measure: createCanvasMeasure(new OffscreenCanvas(8, 8).getContext('2d')!), glyphs: GLYPHS, sprites: {} });
+    const sample = createRaid({ seed: 1, noEnemies: true });
+    this.level = new Level(this.r, sample.map);
+    this.actors = new Actors(this.r);
+    this.fx = new Effects(this.r, this.actors, this.sound, () => this.clock);
+    this.hud = new Hud(
+      this.ui,
+      { seal: (i) => (this.edge.seal = i), unseal: (i) => (this.edge.unseal = i), drop: (i) => (this.edge.drop = i) },
+      () => new Set(this.meta.codex),
+    );
+    this.screens = new Screens(this.ui, {
+      start: () => this.startRaid(),
+      buy: (id) => this.buy(id),
+      tab: (t) => {
+        this.screens.tab = t;
+        this.sound.play('click');
+        this.showHideout();
+      },
+    });
+    // 局外的背景：镜头停在出生点上空
+    this.actors.begin(sample);
+    this.level.begin(sample);
+    this.camX = sample.player.x;
+    this.camY = sample.player.y;
+    this.bind();
+  }
+
+  static async create(o: GameOptions): Promise<Game> {
+    const r = o.renderer;
+    applyLook(r);
+    await r.floatText.setFont(FONT);
+    await r.floatText.setGlyphs(FLOAT_GLYPHS);
+    const game = new Game(o);
+    game.layout();
+    game.showHideout();
+    r.warm();
+    await r.ready();
+    return game;
+  }
+
+  // ───────────────────────── 局外 ─────────────────────────
+
+  private showHideout(): void {
+    this.mode = 'hideout';
+    this.screens.render(this.meta, this.last);
+  }
+
+  private save(): void {
+    try {
+      this.kv.setItem(SAVE_KEY, saveMeta(this.meta));
+    } catch {
+      // 存不了就不存
+    }
+  }
+
+  private buy(id: GearId): void {
+    if (buy(this.meta, id)) {
+      this.sound.play('buy');
+      this.save();
+    } else this.sound.play('deny');
+    this.showHideout();
+  }
+
+  startRaid(seed?: number, pods?: AnomalyId[]): void {
+    this.sound.unlock();
+    this.raidCount++;
+    const s = seed ?? this.fixedSeed ?? ((Date.now() ^ (this.raidCount * 2654435761)) >>> 0);
+    this.raid = createRaid({ seed: s, gear: this.meta.gear, ...(pods !== undefined ? { podAnomalies: pods } : {}) });
+    this.mode = 'raid';
+    this.acc = 0;
+    this.overT = 0;
+    this.pilot = null;
+    this.override = null;
+    this.level.begin(this.raid);
+    this.actors.begin(this.raid);
+    this.fx.begin();
+    this.hud.resize(this.cssW, this.cssH, this.scale);
+    this.camX = this.raid.player.x;
+    this.camY = this.raid.player.y;
+    this.sound.play('exfil');
+    this.hud.toast('潜入开始。收容舱里的奇物背上就生效——增益写在卡上，规程要么背着试，要么带出去解封。', this.time, 'info', 5);
+  }
+
+  private endRaid(): void {
+    const raid = this.raid!;
+    const result = raid.over!;
+    const debrief = settle(this.meta, result);
+    this.save();
+    this.last = { result, debrief, kills: raid.stats.kills };
+    this.screens.tab = 'brief';
+    this.r.edgeTint.strength = 0;
+    this.showHideout();
+  }
+
+  // ───────────────────────── 输入 ─────────────────────────
+
+  private bind(): void {
+    const c = this.canvas;
+    const pos = (e: PointerEvent): [number, number] => {
+      const rect = c.getBoundingClientRect();
+      return [e.clientX - rect.left, e.clientY - rect.top];
+    };
+    const device = (e: PointerEvent): 'mouse' | 'touch' | 'pen' => (e.pointerType === 'touch' ? 'touch' : e.pointerType === 'pen' ? 'pen' : 'mouse');
+    c.addEventListener('pointerdown', (e) => {
+      this.sound.unlock();
+      const [x, y] = pos(e);
+      this.mouse.x = x;
+      this.mouse.y = y;
+      const used = this.ui.pointer({ type: 'down', id: e.pointerId, x, y, device: device(e), time: this.time });
+      if (!used && e.button === 0) this.mouse.down = true;
+      c.focus();
+      e.preventDefault();
+    });
+    c.addEventListener('pointermove', (e) => {
+      const [x, y] = pos(e);
+      this.mouse.x = x;
+      this.mouse.y = y;
+      this.ui.pointer({ type: 'move', id: e.pointerId, x, y, device: device(e), time: this.time });
+    });
+    const up = (e: PointerEvent): void => {
+      const [x, y] = pos(e);
+      this.ui.pointer({ type: e.type === 'pointercancel' ? 'cancel' : 'up', id: e.pointerId, x, y, device: device(e), time: this.time });
+      if (e.button === 0 || e.type === 'pointercancel') this.mouse.down = false;
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.mouse.down = false;
+    });
+    window.addEventListener('keydown', (e) => {
+      this.sound.unlock();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      if (this.mode === 'hideout') {
+        if (e.code === 'Enter' || e.code === 'NumpadEnter') this.startRaid();
+        return;
+      }
+      const digit = /^Digit([1-4])$/.exec(e.code);
+      if (digit) {
+        const i = Number(digit[1]) - 1;
+        if (e.shiftKey) this.edge.drop = i;
+        else this.edge.seal = i;
+      }
+      if (e.code === 'KeyZ') this.edge.unseal = 0;
+      if (e.code === 'KeyX') this.edge.unseal = 1;
+      if (e.code === 'Space') this.edge.dash = true;
+      if (e.code === 'KeyR') this.edge.reload = true;
+      if (e.code === 'KeyQ') this.edge.medkit = true;
+      if (e.code === 'KeyG') this.edge.decoy = true;
+      if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+  }
+
+  private readInput(raid: Raid): Input {
+    const inp = this.input;
+    const k = this.keys;
+    inp.moveX = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
+    inp.moveY = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0);
+    const g = this.r.camera.screenToGround(this.mouse.x, this.mouse.y, this.cssW, this.cssH, 1.2);
+    inp.aimX = g ? g[0] : raid.player.x + 1;
+    inp.aimY = g ? g[2] : raid.player.y;
+    inp.fire = this.mouse.down;
+    inp.interact = k.has('KeyE');
+    inp.dash = this.edge.dash;
+    inp.reload = this.edge.reload;
+    inp.medkit = this.edge.medkit;
+    inp.decoy = this.edge.decoy;
+    inp.drop = this.edge.drop;
+    inp.seal = this.edge.seal;
+    inp.unseal = this.edge.unseal;
+    return inp;
+  }
+
+  private clearEdges(): void {
+    const e = this.edge;
+    e.dash = e.reload = e.medkit = e.decoy = false;
+    e.drop = e.seal = e.unseal = -1;
+  }
+
+  // ───────────────────────── 每帧 ─────────────────────────
+
+  private layout(): void {
+    const w = this.canvas.clientWidth || 1280;
+    const h = this.canvas.clientHeight || 720;
+    if (w === this.cssW && h === this.cssH) return;
+    this.cssW = w;
+    this.cssH = h;
+    this.scale = Math.min(1.8, Math.max(0.7, Math.min(w / 1280, h / 720)));
+    this.ui.resize(w, h, this.scale);
+    this.hud.resize(w, h, this.scale);
+    this.screens.resize(w, h, this.scale);
+    if (this.mode === 'hideout') this.showHideout();
+  }
+
+  /** 事件 → 上中的提示（声音和特效在 fx.ts） */
+  private announce(raid: Raid, events: readonly RaidEvent[]): void {
+    const t = this.time;
+    const known = (id: AnomalyId): boolean => this.meta.codex.includes(id);
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'pickup': {
+          const a = ANOMALIES[ev.id];
+          const big = a.tier === 'disaster' || a.tier === 'apex';
+          this.hud.toast(`${ev.sealed ? '已封入隔离箱' : '已收容'} ${a.code} ${a.name}（${a.value.toLocaleString('en-US')}）${known(ev.id) ? '' : ' —— 规程 [数据删除]：' + a.hint}${big ? '　收容失效，回收队出发了！' : ''}`, t, big ? 'bad' : 'good', big ? 6 : 4.5);
+          break;
+        }
+        case 'deny':
+          this.hud.toast(ev.reason === 'packFull' ? '背包和隔离箱都满了：Shift+数字丢下一件，或者数字键把一件放进隔离箱。' : ev.reason === 'caseFull' ? '隔离箱满了：Z / X 先取一件出来。' : ev.reason === 'unsealable' ? '它不肯进隔离箱。' : ev.reason === 'elevatorLocked' ? '电梯没通电：去东南角配电室拉闸。' : '货运门已封死。', t, 'warn');
+          break;
+        case 'dashDenied':
+          this.hud.toast('铅锚把你钉在地上：冲不出去。', t, 'warn', 1.6);
+          break;
+        case 'scream':
+          this.hud.toast(`你停下了——尖叫金像尖啸，${ev.pulled} 个守卫朝你赶来。`, t, 'bad', 3.4);
+          break;
+        case 'freeze':
+          this.hud.toast('你停下了——霜冻心核把你冻住了。', t, 'bad', 2.4);
+          break;
+        case 'meltdown':
+          this.hud.toast('过载核芯熔毁！打得太密了：停火才散热。', t, 'bad', 3.4);
+          break;
+        case 'strikeWarn':
+          this.hud.toast('被盯得太久：天罚落向你脚下，走开！', t, 'bad', 2);
+          break;
+        case 'homingBlast':
+          this.hud.toast('归巢信标等不及了：它炸了，也没了。', t, 'bad', 3.4);
+          break;
+        case 'wave':
+          this.hud.toast(ev.reason === 'watch' ? '贪婪怀表替你叫来了一队增援。' : ev.reason === 'heli' ? '螺旋桨声引来了追兵：守住机坪！' : ev.reason === 'switch' ? '全区警报：所有人都在找你。' : '收容失效：回收队正朝你赶来。', t, 'warn', 3.4);
+          break;
+        case 'alarm':
+          this.hud.toast('电闸拉下：电梯通电。全区警报，货运门封死。', t, 'bad', 4);
+          break;
+        case 'hurt':
+          if (ev.back) this.hud.toast('背后中弹：逆向重力盒让它疼了一倍。', t, 'bad', 1.8);
+          break;
+        case 'exfilStart':
+          this.hud.toast(`${EXFIL_NAME[ev.id]}：待够时间就走。`, t, 'good', 2);
+          break;
+        case 'over':
+          this.hud.toast(ev.extracted ? `撤离成功，带出 ${haulValue(raid.over!.kept).toLocaleString('en-US')}。` : '信号中断。', t, ev.extracted ? 'good' : 'bad', 3);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  /** 一帧：由入口的帧循环调 */
+  frame(clock: FrameClock): void {
+    this.clock = clock;
+    this.time = clock.fxTime;
+    const dt = clock.fxDt;
+    this.layout();
+    const raid = this.raid;
+    if (this.mode === 'raid' && raid !== null) {
+      this.acc = Math.min(0.25, this.acc + clock.dt);
+      this.r.camera.update(this.cssW / Math.max(1, this.cssH));
+      while (this.acc >= DT) {
+        this.acc -= DT;
+        let input: Input;
+        if (this.pilot !== null) input = this.pilot.think();
+        else {
+          input = this.readInput(raid);
+          if (this.override !== null) {
+            if (raid.time < this.override.until) Object.assign(input, this.override.input);
+            else this.override = null;
+          }
+        }
+        step(raid, input);
+        this.clearEdges();
+        this.fx.onEvents(raid, raid.events);
+        this.announce(raid, raid.events);
+        this.actors.afterTick(raid);
+        if (raid.over !== null) break;
+      }
+      const alpha = raid.over === null ? this.acc / DT : 1;
+      this.level.syncRaid(raid, this.time);
+      this.actors.render(raid, alpha, dt, this.time);
+      this.fx.render(raid, alpha, dt, this.time);
+      this.hud.sync(raid, this.time, dt);
+      // 镜头：跟着主角，朝准星偏一点
+      const p = this.actors.playerPos;
+      const look = 1.6;
+      const tx = p[0] + Math.cos(raid.player.aim) * look;
+      const ty = p[2] + Math.sin(raid.player.aim) * look;
+      const k = Math.min(1, dt * 9);
+      this.camX += (tx - this.camX) * k;
+      this.camY += (ty - this.camY) * k;
+      if (raid.over !== null) {
+        this.overT += dt;
+        if (this.overT >= 1.8) this.endRaid();
+      }
+    } else {
+      this.r.edgeTint.strength = 0;
+      this.r.camera.shake[0] = this.r.camera.shake[1] = 0;
+    }
+    this.r.camera.target = [this.camX, 0, this.camY];
+    this.ui.update(dt, this.time);
+    this.r.ui.submit(this.ui.draw());
+    this.r.updateFx(dt);
+    this.r.render(this.time);
+    this.framesDrawn++;
+  }
+
+  // ───────────────────────── 调试接口 ─────────────────────────
+
+  api(): GameApi {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const g = this;
+    return {
+      state: () => {
+        const raid = g.raid;
+        return {
+          mode: g.mode,
+          tab: g.screens.tab,
+          frames: g.framesDrawn,
+          meta: g.meta,
+          sounds: g.sound.played,
+          raid:
+            raid === null
+              ? null
+              : {
+                  seed: raid.seed,
+                  time: raid.time,
+                  player: { x: raid.player.x, y: raid.player.y, hp: raid.player.hp, frozen: raid.player.frozen, heat: raid.player.heat, still: raid.player.still, ammo: raid.player.ammo },
+                  pack: raid.pack.map((i) => i.id),
+                  sealed: raid.sealed.map((i) => i.id),
+                  pods: raid.pods.map((p) => ({ x: p.x, y: p.y, anomaly: p.anomaly, opened: p.opened })),
+                  enemies: raid.enemies.length,
+                  visibleEnemies: raid.enemies.filter((e) => e.visible).length,
+                  cash: raid.cash,
+                  kills: raid.stats.kills,
+                  penalty: raid.stats.penalty,
+                  exfil: raid.exfil,
+                  over: raid.over,
+                  exfils: raid.map.exfils,
+                  powerSwitch: raid.map.powerSwitch,
+                },
+        };
+      },
+      start: (seed, pods) => g.startRaid(seed, pods),
+      teleport: (x, y) => {
+        if (g.raid === null) return;
+        g.raid.player.x = x;
+        g.raid.player.y = y;
+        g.actors.afterTick(g.raid);
+        g.actors.afterTick(g.raid);
+        g.camX = x;
+        g.camY = y;
+      },
+      give: (id) => {
+        if (g.raid !== null) g.raid.pack.push({ uid: g.raid.nextUid++, id, fuse: 110 });
+      },
+      hold: (input, seconds) => {
+        if (g.raid !== null) g.override = { input, until: g.raid.time + seconds };
+      },
+      spawn: (kind, x, y) => (g.raid !== null ? spawnEnemy(g.raid, kind, x, y).id : -1),
+      clearEnemies: () => {
+        if (g.raid !== null) for (const e of g.raid.enemies) e.hp = 0;
+      },
+      bot: (plan) => {
+        g.pilot = plan !== null && g.raid !== null ? new Bot(g.raid, plan, g.raid.seed) : null;
+      },
+      tap: (id) => {
+        const probe = g.ui.find(id);
+        if (probe === null || !probe.visible || probe.disabled) return false;
+        const x = probe.x + probe.width / 2;
+        const y = probe.y + probe.height / 2;
+        g.ui.pointer({ type: 'down', id: 99, x, y, device: 'mouse', time: g.time });
+        g.ui.pointer({ type: 'up', id: 99, x, y, device: 'mouse', time: g.time + 0.05 });
+        return true;
+      },
+      tab: (t) => {
+        g.screens.tab = t;
+        if (g.mode === 'hideout') g.showHideout();
+      },
+      grant: (cash, codex) => {
+        g.meta.cash += cash;
+        if (codex) for (const id of codex) if (!g.meta.codex.includes(id)) g.meta.codex.push(id);
+        if (g.mode === 'hideout') g.showHideout();
+      },
+      get raid() {
+        return g.raid;
+      },
+      get meta() {
+        return g.meta;
+      },
+      get mode() {
+        return g.mode;
+      },
+    };
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@haul/game",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@dream/anim": "workspace:*",
+    "@dream/engine": "workspace:*",
+    "@dream/format": "workspace:*",
+    "@dream/procgen": "workspace:*",
+    "@dream/ui": "workspace:*",
+    "@haul/kernel": "workspace:*",
+    "@haul/sim": "workspace:*"
+  }
+}

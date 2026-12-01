@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#05070A" />
+    <link rel="icon" href="data:," />
+    <title>异常回收局 · Anomaly Haul</title>
+    <style>
+      /* 整页就是一张固定的画布：界面全部由显卡画 */
+      html, body { margin: 0; height: 100%; background: #05070A; overflow: hidden; overscroll-behavior: none; position: fixed; inset: 0; }
+      body { -webkit-user-select: none; user-select: none; font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", system-ui, sans-serif; }
+      canvas#view { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; display: block; outline: none; cursor: crosshair; }
+      /* 唯一允许的 DOM 回退：没有 WebGPU、或者渲染器起不来时的那一页 */
+      #fallback { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; background: #05070A; color: #E6EDF2; }
+      #fallback.on { display: flex; }
+      #fallback .card { max-width: 560px; background: #0E1217; border: 1px solid #2A3540; border-radius: 12px; padding: 24px 28px; }
+      #fallback h1 { margin: 0 0 10px; font-size: 22px; }
+      #fallback p { margin: 6px 0; line-height: 1.6; font-size: 15px; }
+      #fallback pre { white-space: pre-wrap; font-size: 12px; color: #FF6A5E; margin: 10px 0 0; max-height: 40vh; overflow: auto; user-select: text; -webkit-user-select: text; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="fallback"><div class="card"><h1 id="fallback-title"></h1><p id="fallback-text"></p><pre id="fallback-detail"></pre></div></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
