@@ -14,7 +14,8 @@
     "check": "pnpm typecheck && pnpm test",
     "shot": "node engine/tools/shot/shot.mjs",
     "sim": "tsx tools/sim/src/cli.ts",
-    "qa": "node apps/web/qa/raid.mjs"
+    "qa": "node apps/web/qa/raid.mjs",
+    "qa:gallery": "node apps/web/qa/gallery.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
