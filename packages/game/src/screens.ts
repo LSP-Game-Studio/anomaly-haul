@@ -30,7 +30,7 @@ const CAUSE: Record<string, string> = {
   eye: '天罚',
   prism: '被自己弹回来的子弹打中',
   echo: '伤害的回声',
-  unknown: '不明原因',
+  unknown: '放弃了行动',
 };
 function causeText(c: string | null): string {
   if (c === null) return '';

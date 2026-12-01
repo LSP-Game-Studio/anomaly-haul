@@ -8,7 +8,7 @@
 import type { FrameClock, Renderer } from '@dream/engine';
 import { createCanvasMeasure, createUi } from '@dream/ui';
 import type { Ui } from '@dream/ui';
-import { ANOMALIES, DT, EXFIL_NAME, buy, createRaid, emptyInput, haulValue, loadMeta, saveMeta, settle, spawnEnemy, step } from '@haul/kernel';
+import { ANOMALIES, DT, EXFIL_NAME, abandon, buy, createRaid, emptyInput, haulValue, loadMeta, saveMeta, settle, spawnEnemy, step } from '@haul/kernel';
 import type { AnomalyId, EnemyKind, GearId, Input, Meta, Raid, RaidEvent } from '@haul/kernel';
 import { Bot } from '@haul/sim';
 import type { BotPlan } from '@haul/sim';
@@ -109,7 +109,16 @@ export class Game {
     this.fx = new Effects(this.r, this.actors, this.sound, () => this.clock);
     this.hud = new Hud(
       this.ui,
-      { seal: (i) => (this.edge.seal = i), unseal: (i) => (this.edge.unseal = i), drop: (i) => (this.edge.drop = i) },
+      {
+        resume: () => this.setPaused(false),
+        abandon: () => {
+          this.setPaused(false);
+          if (this.raid !== null) abandon(this.raid);
+        },
+        seal: (i) => (this.edge.seal = i),
+        unseal: (i) => (this.edge.unseal = i),
+        drop: (i) => (this.edge.drop = i),
+      },
       () => new Set(this.meta.codex),
     );
     this.screens = new Screens(this.ui, {
@@ -171,6 +180,7 @@ export class Game {
     const s = seed ?? this.fixedSeed ?? ((Date.now() ^ (this.raidCount * 2654435761)) >>> 0);
     this.raid = createRaid({ seed: s, gear: this.meta.gear, ...(pods !== undefined ? { podAnomalies: pods } : {}) });
     this.mode = 'raid';
+    this.hud.paused = false;
     this.acc = 0;
     this.overT = 0;
     this.pilot = null;
@@ -183,6 +193,12 @@ export class Game {
     this.camY = this.raid.player.y;
     this.sound.play('exfil');
     this.hud.toast('潜入开始。收容舱里的奇物背上就生效——增益写在卡上，规程要么背着试，要么带出去解封。', this.time, 'info', 5);
+  }
+
+  private setPaused(v: boolean): void {
+    this.hud.paused = v && this.mode === 'raid' && this.raid !== null && this.raid.over === null;
+    this.mouse.down = false;
+    this.sound.play('click');
   }
 
   private endRaid(): void {
@@ -232,6 +248,8 @@ export class Game {
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.mouse.down = false;
+      // 切走了就停（自检脚本开的无头浏览器不算）
+      if (this.mode === 'raid' && this.pilot === null && this.override === null && !navigator.webdriver) this.setPaused(true);
     });
     window.addEventListener('keydown', (e) => {
       this.sound.unlock();
@@ -241,6 +259,11 @@ export class Game {
         if (e.code === 'Enter' || e.code === 'NumpadEnter') this.startRaid();
         return;
       }
+      if (e.code === 'Escape') {
+        this.setPaused(!this.hud.paused);
+        return;
+      }
+      if (this.hud.paused) return;
       const digit = /^Digit([1-4])$/.exec(e.code);
       if (digit) {
         const i = Number(digit[1]) - 1;
@@ -361,7 +384,7 @@ export class Game {
     this.layout();
     const raid = this.raid;
     if (this.mode === 'raid' && raid !== null) {
-      this.acc = Math.min(0.25, this.acc + clock.dt);
+      this.acc = this.hud.paused ? 0 : Math.min(0.25, this.acc + clock.dt);
       this.r.camera.update(this.cssW / Math.max(1, this.cssH));
       while (this.acc >= DT) {
         this.acc -= DT;
@@ -395,6 +418,7 @@ export class Game {
       this.camX += (tx - this.camX) * k;
       this.camY += (ty - this.camY) * k;
       if (raid.over !== null) {
+        this.hud.paused = false;
         this.overT += dt;
         if (this.overT >= 1.8) this.endRaid();
       }
@@ -421,6 +445,7 @@ export class Game {
         return {
           mode: g.mode,
           tab: g.screens.tab,
+          paused: g.hud.paused,
           frames: g.framesDrawn,
           meta: g.meta,
           sounds: g.sound.played,

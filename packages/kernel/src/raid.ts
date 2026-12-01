@@ -1430,6 +1430,13 @@ function finish(raid: Raid, extracted: boolean, exfil: ExfilId | null): void {
   raid.events.push({ type: 'over', extracted });
 }
 
+/** 放弃这一局：按阵亡结算（只带回隔离箱） */
+export function abandon(raid: Raid): void {
+  if (raid.over !== null) return;
+  raid.lastHurt = 'unknown';
+  finish(raid, false, null);
+}
+
 /** 走一个 tick。events 是这一个 tick 里发生的事（下一个 tick 清掉） */
 export function step(raid: Raid, input: Input): void {
   raid.events.length = 0;

@@ -2,17 +2,24 @@
 // 下方一排背包卡和隔离箱（增益一直看得见，规程没解封的是 [数据删除]），卡上方是交互 / 撤离的读条，上中是一闪而过的提示。
 // 每帧在变的数都是 Cell（改了只改实例行）；背包换了东西、提示换了字才重建树。
 import { bar, box, cell, col, glyphs, row } from '@dream/ui';
+import { hex } from '@dream/ui';
 import type { Cell, Rgba, Ui, UiNode } from '@dream/ui';
-import { ANOMALIES, EXFIL_NAME, PLAYER, RULES, SIDEARM, exfilList, exfilOpen, has, haulValue } from '@haul/kernel';
+import { ANOMALIES, CELL, EXFIL_NAME, PLAYER, RULES, SIDEARM, exfilList, exfilOpen, has, haulValue } from '@haul/kernel';
 import type { AnomalyId, ExfilId, Raid } from '@haul/kernel';
-import { UI } from './look';
-import { PANEL, anomalyCard, emptySlot, f, label, money, mono, para } from './uikit';
+import { TIER_LOOK, UI } from './look';
+import { PANEL, anomalyCard, button, emptySlot, f, label, money, mono, para } from './uikit';
 
 export interface HudHooks {
+  resume(): void;
+  abandon(): void;
   seal(slot: number): void;
   unseal(slot: number): void;
   drop(slot: number): void;
 }
+
+/** 小地图：一格几个界面单位 */
+const MAP_U = 3.5;
+const MAP_ZONE: Record<string, Rgba> = { green: hex('#2C3C42'), amber: hex('#443A2A'), power: hex('#33324A'), crimson: hex('#4A2A30') };
 
 const ARROWS = '→↘↓↙←↖↑↗';
 /** 屏幕上的方向：逻辑 +x 朝右、+y 朝下 */
@@ -53,6 +60,7 @@ export class Hud {
   private readonly progressText = cell('');
   private readonly navText: Record<string, Cell<string>> = {};
   private readonly veilHidden = cell(true);
+  private readonly mapDot = cell<readonly [number, number]>([0, 0]);
   private sig = '';
   private width = 1280;
   private height = 720;
@@ -60,6 +68,8 @@ export class Hud {
   private toastKind: 'info' | 'warn' | 'bad' | 'good' = 'info';
   private toastUntil = 0;
   private lagHp = 1;
+  /** 暂停（Esc）：盖一层，给继续 / 放弃两个按钮 */
+  paused = false;
 
   constructor(
     readonly ui: Ui,
@@ -108,6 +118,8 @@ export class Hud {
     }
     this.wave.set(Math.max(0, raid.watchT / RULES.watch.waveEvery));
     this.waveText.set(`${Math.ceil(raid.watchT)}s`);
+
+    this.mapDot.set([(p.x / CELL) * MAP_U - 3.5, (p.y / CELL) * MAP_U - 3.5]);
 
     // 读条：撤离优先，其次交互
     let prompt = '';
@@ -167,11 +179,36 @@ export class Hud {
       altar.opened ? 1 : 0,
       p.decoys > 0 || raid.gear.has('decoy') ? 1 : 0,
       frozen ? 1 : 0,
+      raid.pods.map((d) => (d.opened ? 1 : 0)).join(''),
+      has(raid, 'eye') ? 1 : 0,
+      this.paused ? 1 : 0,
     ].join('|');
     if (sig !== this.sig) {
       this.sig = sig;
       this.ui.render(this.tree(raid, prompt, showBar, toast));
     }
+  }
+
+  /** 小地图：房间和走廊的轮廓、撤离点、没开的收容舱、电闸、你在哪 */
+  private minimap(raid: Raid): UiNode {
+    const map = raid.map;
+    const u = MAP_U;
+    const rect = (r: { x0: number; y0: number; x1: number; y1: number }, fill: Rgba, key: string): UiNode =>
+      box({ key, look: { fill }, layout: { inset: { left: r.x0 * u, top: r.y0 * u }, width: (r.x1 - r.x0 + 1) * u, height: (r.y1 - r.y0 + 1) * u } });
+    const dot = (x: number, y: number, size: number, fill: Rgba, key: string, round = true): UiNode =>
+      box({ key, look: { fill, radius: round ? size / 2 : 1.5, border: { width: 1, color: [0, 0, 0, 0.7] } }, layout: { inset: { left: (x / CELL) * u - size / 2, top: (y / CELL) * u - size / 2 }, width: size, height: size } });
+    const exColor: Record<ExfilId, Rgba> = { heli: UI.good, elevator: UI.accent, zipline: UI.warn, freight: UI.inkSoft };
+    const sw = map.powerSwitch;
+    return box({ id: 'hud-map', look: { ...PANEL, fill: UI.panelSoft }, layout: { padding: 8, width: 226, height: map.h * u + 16 } }, [
+      box({ layout: { width: map.w * u, height: map.h * u } }, [
+        ...map.halls.map((h, i) => rect(h, hex('#232C34'), `h${i}`)),
+        ...map.rooms.map((r, i) => rect(r, MAP_ZONE[r.zone]!, `r${i}`)),
+        ...raid.pods.filter((p) => !p.opened).map((p, i) => dot(p.x, p.y, 5, TIER_LOOK[ANOMALIES[p.anomaly].tier].ui, `p${i}`)),
+        ...(!raid.powerOn ? [dot(sw.x, sw.y, 6, UI.bad, 'sw', false)] : []),
+        ...exfilList(raid).map((ex) => dot(ex.x, ex.y, 8, exfilOpen(raid, ex.id) ? exColor[ex.id] : [exColor[ex.id][0], exColor[ex.id][1], exColor[ex.id][2], 0.35], `e-${ex.id}`, false)),
+        box({ look: { fill: [1, 1, 1, 1], radius: 3.5, border: { width: 1.5, color: UI.accent } }, layout: { inset: { left: 0, top: 0 }, width: 7, height: 7 }, offset: this.mapDot }),
+      ]),
+    ]);
   }
 
   private meters(raid: Raid): Meter[] {
@@ -214,7 +251,7 @@ export class Hud {
       ),
     ]);
 
-    const status = col({ look: PANEL, layout: { inset: { right: pad, top: pad }, padding: [10, 12], gap: 5, width: 226 } }, [
+    const status = col({ look: PANEL, layout: { padding: [10, 12], gap: 5, width: 226 } }, [
       row({ layout: { gap: 8, align: 'center' } }, [label('潜入时间', 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.timeText, { font: num, color: UI.ink, reserve: 5, align: 'end' })]),
       row({ layout: { gap: 8, align: 'center' } }, [label('身上的奇物', 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.haulText, { id: 'hud-haul', font: num, color: UI.warn, reserve: 8, align: 'end' })]),
       row({ layout: { gap: 8, align: 'center' } }, [label('现金', 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.cashText, { id: 'hud-cash', font: num, color: UI.good, reserve: 8, align: 'end' })]),
@@ -230,7 +267,7 @@ export class Hud {
         glyphs(this.navText[key]!, { font: mono(12, 700), color: UI.ink, reserve: 6, align: 'end' }),
       ]);
     const exColor: Record<ExfilId, Rgba> = { heli: UI.good, elevator: UI.accent, zipline: UI.warn, freight: UI.inkSoft };
-    const nav = col({ look: { ...PANEL, fill: UI.panelSoft }, layout: { inset: { right: pad, top: raid.alarm ? 146 : 116 }, padding: [8, 12], gap: 5, width: 226 } }, [
+    const nav = col({ look: { ...PANEL, fill: UI.panelSoft }, layout: { padding: [8, 12], gap: 5, width: 226 } }, [
       label('撤离点', 11, UI.inkDim, 700),
       ...exfilList(raid).map((ex) => {
         const open = exfilOpen(raid, ex.id);
@@ -239,6 +276,8 @@ export class Hud {
       ...(!raid.powerOn ? [navRow('switch', '配电闸', UI.bad, '', UI.inkDim)] : []),
       ...(!raid.pods[raid.pods.length - 1]!.opened ? [navRow('altar', '金库祭坛', [1, 0.36, 0.63, 1], '', UI.inkDim)] : []),
     ]);
+
+    const side = col({ layout: { inset: { right: pad, top: pad }, gap: 8, width: 226 } }, [status, nav, this.minimap(raid)]);
 
     // 背包和隔离箱
     const n = raid.packSlots + raid.caseSlots;
@@ -289,7 +328,16 @@ export class Hud {
 
     const veil = box({ hidden: this.veilHidden, look: { fill: [0.3, 0.7, 1, 0.16] }, layout: { inset: { left: 0, top: 0, right: 0, bottom: 0 }, padding: [150, 0], align: 'center' } }, [label('冻  结', 40, [0.75, 0.92, 1, 0.95], 800), label('别停步——动不了、开不了枪，等它化开', 14, [0.75, 0.92, 1, 0.9], 700)]);
 
-    return box({ layout: { width: W, height: this.height } }, [veil, vitals, status, nav, deck, hint, ...(promptNode ? [promptNode] : []), ...(toastNode ? [toastNode] : [])]);
+    const pause = this.paused
+      ? box({ id: 'pause', look: { fill: UI.veil }, layout: { inset: { left: 0, top: 0, right: 0, bottom: 0 }, justify: 'center', align: 'center' } }, [
+          col({ look: PANEL, layout: { padding: [22, 28], gap: 14, align: 'center', width: 420 } }, [
+            label('行动暂停', 24, UI.ink, 800),
+            para('放弃 = 按阵亡结算：背包里的和局里的现金都丢，只带回隔离箱。', 13, UI.inkSoft),
+            row({ layout: { gap: 12 } }, [button('pause-resume', '继续  Esc', () => this.hooks.resume(), { primary: true, width: 170 }), button('pause-abandon', '放弃行动', () => this.hooks.abandon(), { width: 170 })]),
+          ]),
+        ])
+      : null;
+    return box({ layout: { width: W, height: this.height } }, [veil, vitals, side, deck, hint, ...(promptNode ? [promptNode] : []), ...(toastNode ? [toastNode] : []), ...(pause ? [pause] : [])]);
   }
 }
 

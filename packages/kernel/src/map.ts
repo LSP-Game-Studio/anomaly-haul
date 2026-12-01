@@ -52,6 +52,8 @@ export interface FacilityMap {
   reinforce: { x: number; y: number }[];
   /** 房间（格子坐标，含边）：画面按它铺地、挂灯；zoneAt 也查它 */
   rooms: Rect[];
+  /** 走廊和门洞（格子坐标，含边）：小地图画它 */
+  halls: { x0: number; y0: number; x1: number; y1: number }[];
 }
 
 const cx = (c: number): number => (c + 0.5) * CELL;
@@ -339,11 +341,16 @@ export function buildFacility(): FacilityMap {
   const h = 42;
   const solid = new Uint8Array(w * h).fill(1);
   const rooms: Rect[] = [];
-  const carve = (x0: number, y0: number, x1: number, y1: number): void => {
+  const halls: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  const dig = (x0: number, y0: number, x1: number, y1: number): void => {
     for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) solid[j * w + i] = 0;
   };
+  const carve = (x0: number, y0: number, x1: number, y1: number): void => {
+    dig(x0, y0, x1, y1);
+    halls.push({ x0, y0, x1, y1 });
+  };
   const room = (name: string, zone: Zone, x0: number, y0: number, x1: number, y1: number): void => {
-    carve(x0, y0, x1, y1);
+    dig(x0, y0, x1, y1);
     rooms.push({ name, zone, x0, y0, x1, y1 });
   };
   const block = (i: number, j: number): void => {
@@ -475,5 +482,6 @@ export function buildFacility(): FacilityMap {
     powerSwitch: at(57, 38),
     reinforce: [at(10, 2), at(21, 39), at(41, 2), at(57, 27), at(2, 12)],
     rooms,
+    halls,
   };
 }
