@@ -4,11 +4,14 @@
 //   一局结束（撤离 / 阵亡）：停一拍 → 结算进局外存档（localStorage）→ 回局外
 //
 // 地址参数：?seed=数字 固定这一局的种子；?mute=1 静音；?fresh=1 不读存档。
+//   调试：?raid=1 打开页面就开一局（不经局外）；
+//   ?stress=数字 压测：开一局、站到中庭、主角不死，身边一直保持这么多个追着打的敌人（打死就补），主角自己瞄最近的开火。不用任何输入，一直打下去。
+//   定格截图的 ?t=秒 在入口（apps/web/src/main.ts）。
 // 调试：window.__game（state / start / teleport / give / hold / bot / tap / tab……见 GameApi），自检脚本（apps/web/qa）用它开一局照剧本走。
 import type { FrameClock, Renderer } from '@dream/engine';
 import { createCanvasMeasure, createUi } from '@dream/ui';
 import type { Ui } from '@dream/ui';
-import { ANOMALIES, DT, EXFIL_NAME, abandon, buy, createRaid, emptyInput, haulValue, loadMeta, saveMeta, settle, spawnEnemy, step } from '@haul/kernel';
+import { ANOMALIES, DT, EXFIL_NAME, abandon, buy, createRaid, emptyInput, haulValue, isSolid, lineOfSight, loadMeta, saveMeta, settle, spawnEnemy, step } from '@haul/kernel';
 import type { AnomalyId, EnemyKind, GearId, Input, Meta, Raid, RaidEvent } from '@haul/kernel';
 import { Bot } from '@haul/sim';
 import type { BotPlan } from '@haul/sim';
@@ -89,6 +92,11 @@ export class Game {
   private override: { input: Partial<Input>; until: number } | null = null;
   private pilot: Bot | null = null;
   private readonly fixedSeed: number | null;
+  /** ?raid=1：一打开就开一局 */
+  private readonly autoRaid: boolean;
+  /** ?stress=N：压测时身边保持的敌人数（0 = 不压测） */
+  private readonly stress: number;
+  private stressSpawned = 0;
   private raidCount = 0;
   private camX = 0;
   private camY = 0;
@@ -100,6 +108,8 @@ export class Game {
     this.kv = o.kv;
     const seed = o.params.get('seed');
     this.fixedSeed = seed !== null && seed !== '' ? Number(seed) : null;
+    this.stress = Math.max(0, Math.min(200, Math.floor(Number(o.params.get('stress') ?? 0) || 0)));
+    this.autoRaid = o.params.get('raid') === '1' || this.stress > 0;
     this.meta = loadMeta(o.params.get('fresh') === '1' ? null : this.kv.getItem(SAVE_KEY));
     this.sound = new Sound(o.params.get('mute') === '1');
     this.ui = createUi({ measure: createCanvasMeasure(new OffscreenCanvas(8, 8).getContext('2d')!), glyphs: GLYPHS, sprites: {} });
@@ -148,7 +158,46 @@ export class Game {
     game.showHideout();
     r.warm();
     await r.ready();
+    if (game.autoRaid) game.startRaid();
     return game;
+  }
+
+  /** ?stress=N：每个 tick 之前调。主角满血、站在中庭；敌人少了就在身边一圈补上并让它追人；瞄最近的一个开火 */
+  private keepStress(raid: Raid): void {
+    const p = raid.player;
+    if (this.stressSpawned === 0) {
+      // 中庭（开阔；qa/gallery.mjs 的摆拍也在这里）
+      p.x = 80;
+      p.y = 44;
+      raid.alarm = true;
+    }
+    p.hp = p.maxHp;
+    const kinds: EnemyKind[] = ['guard', 'drone', 'guard', 'marksman', 'turret'];
+    let alive = 0;
+    // 只数身边的（地图上本来就有巡逻的敌人，远处的不算）
+    for (const e of raid.enemies) if (e.hp > 0 && Math.hypot(e.x - p.x, e.y - p.y) < 14) alive++;
+    for (let tries = 0; alive < this.stress && tries < this.stress * 4; tries++) {
+      const i = this.stressSpawned++;
+      const a = i * 2.39996;
+      const d = 4 + (i % 4) * 1.5;
+      const x = p.x + Math.cos(a) * d;
+      const y = p.y + Math.sin(a) * d;
+      // 只补在看得见的地方：隔着墙的不上屏，压不出负载
+      if (isSolid(raid.map, x, y) || !lineOfSight(raid.map, p.x, p.y, x, y)) continue;
+      spawnEnemy(raid, kinds[i % kinds.length]!, x, y).hunt = 1e6;
+      alive++;
+    }
+    let best: { x: number; y: number } | null = null;
+    let bestD = Infinity;
+    for (const e of raid.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - p.x, e.y - p.y);
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    this.override = { input: { fire: best !== null, aimX: best?.x ?? p.x + 1, aimY: best?.y ?? p.y, moveX: 0, moveY: 0 }, until: raid.time + 1 };
   }
 
   // ───────────────────────── 局外 ─────────────────────────
@@ -159,6 +208,8 @@ export class Game {
   }
 
   private save(): void {
+    // ?stress 压测（主角不死、敌人一直补）不写存档：线上带着这个参数打开也动不了玩家的进度
+    if (this.stress > 0) return;
     try {
       this.kv.setItem(SAVE_KEY, saveMeta(this.meta));
     } catch {
@@ -401,6 +452,7 @@ export class Game {
       while (this.acc >= DT) {
         this.acc -= DT;
         let input: Input;
+        if (this.stress > 0) this.keepStress(raid);
         if (this.pilot !== null) input = this.pilot.think();
         else {
           input = this.readInput(raid);
@@ -439,6 +491,8 @@ export class Game {
       this.r.camera.shake[0] = this.r.camera.shake[1] = 0;
     }
     this.r.camera.target = [this.camX, 0, this.camY];
+    // 定格（入口的 ?t=，时钟不走）：震屏是随机数，停住时归零，同一个定格每次截出来一样
+    if (dt === 0) this.r.camera.shake[0] = this.r.camera.shake[1] = 0;
     this.ui.update(dt, this.time);
     this.r.ui.submit(this.ui.draw());
     this.r.updateFx(dt);
@@ -459,6 +513,8 @@ export class Game {
           tab: g.screens.tab,
           paused: g.hud.paused,
           frames: g.framesDrawn,
+          // 画质档（入口建渲染器时开的）："high auto:desktop · off"、"low q=low · 3D ×1.00"……；没开 = null
+          quality: g.r.quality?.label ?? null,
           meta: g.meta,
           sounds: g.sound.played,
           raid:

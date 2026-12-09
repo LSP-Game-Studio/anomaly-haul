@@ -2,7 +2,11 @@
 // 启动：WebGPU 在不在 → 渲染器 → @haul/game 的 Game（局外 → 潜入 → 结算……）→ 前几帧画完 → window.__ready。
 // 起不来（没有 WebGPU、渲染器报错）时显示 index.html 里那一页 DOM——这是唯一允许的 DOM 回退。
 // 存档：localStorage（anomaly-haul.meta）；读不了就放内存里。调试：window.__game（见 packages/game/src/game.ts 的 GameApi）。
-import { Renderer, WebGpuUnavailableError, createFrameLoop, createGpuContext } from '@dream/engine';
+// 定格截图：?t=秒（固定步长走到 t 停住）；配 ?raid=1 / ?stress=N（见 game.ts 文件头）截局内画面。
+// 画质档：桌面不动；手机、平板自动降档。?q=low|mid|high 强制某一档（还有 sr= rt= dr=0，见引擎的 quality.ts）；当前档在 __game.state().quality。
+import type { BuildInfo } from '@dream/buildinfo';
+import { mountBuildBadge } from '@dream/buildinfo/badge';
+import { Renderer, WebGpuUnavailableError, createClock, createFrameLoop, createGpuContext } from '@dream/engine';
 import { Game } from '@haul/game';
 import type { GameApi, KeyValue } from '@haul/game';
 
@@ -13,6 +17,13 @@ declare global {
     __game?: GameApi;
   }
 }
+
+/** 构建时注入（vite.config.ts 的 buildInfo 插件）：这一版的版本号 */
+declare const __BUILD__: BuildInfo;
+// 角上的版本号（点一下复制完整的版本号）；同时挂到 window.__BUILD__。?bare=1 时不显示
+const badge = mountBuildBadge(__BUILD__, { corner: 'br', copiedText: '已复制' });
+// 点过之后焦点交还画布：角标是个按钮，焦点留在它上面的话，之后按回车 / 空格会再点它一次
+badge?.addEventListener('click', () => document.getElementById('view')?.focus());
 
 function fail(title: string, text: string, detail = ''): void {
   const box = document.getElementById('fallback')!;
@@ -39,11 +50,15 @@ function browserKv(): KeyValue {
 
 async function boot(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const params = new URLSearchParams(location.search);
   let renderer: Renderer;
   try {
     const gpu = await createGpuContext(canvas);
+    // 画质档（引擎的 quality.ts）：桌面自动选 high，什么都不动；手机 low、平板 mid。?q=low|mid|high 强制某一档
     renderer = await Renderer.create(gpu, {
       autoResize: true,
+      quality: 'auto',
+      qualityParams: params,
       onError: (m) => {
         console.error(m);
         window.__error ??= m;
@@ -54,14 +69,23 @@ async function boot(): Promise<void> {
     else fail('渲染器起不来', '显卡或驱动可能不支持。', String(e));
     return;
   }
-  const game = await Game.create({ renderer, canvas, kv: browserKv(), params: new URLSearchParams(location.search) });
+  const game = await Game.create({ renderer, canvas, kv: browserKv(), params });
   window.__game = game.api();
-  const loop = createFrameLoop((clock) => game.frame(clock));
+  // ?t=秒：定格截图。不按真实时间走，每帧正好走 1/60 秒（内核一个 tick），走满 t 秒后时钟停住，再画几帧才置 __ready
+  const freezeTicks = params.has('t') ? Math.max(0, Math.round(Number(params.get('t')) * 60) || 0) : -1;
+  const fixed = freezeTicks >= 0 ? createClock() : null;
+  let ticks = 0;
+  const loop = createFrameLoop((clock) => {
+    if (fixed === null) return game.frame(clock);
+    fixed.advance(ticks < freezeTicks ? 1 / 60 : 0);
+    if (ticks < freezeTicks) ticks++;
+    game.frame(fixed);
+  });
   loop.start();
   canvas.focus();
   // 画完头几帧才算准备好（截图自检等这个标志）
   const wait = (): void => {
-    if (game.framesDrawn >= 3) window.__ready = true;
+    if (game.framesDrawn >= Math.max(3, freezeTicks + 3)) window.__ready = true;
     else requestAnimationFrame(wait);
   };
   wait();

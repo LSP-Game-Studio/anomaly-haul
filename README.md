@@ -29,6 +29,8 @@ pnpm dev          # http://localhost:5181
 
 地址参数：`?seed=7` 固定种子 · `?mute=1` 静音 · `?fresh=1` 不读存档。
 
+画面右下角的小字是版本号（`轮次 · 提交`），点一下复制；反馈问题时带上它。线上的 `/build.json` 是同一个版本号。开新一轮只改仓库根 `package.json` 的 `"round"`。
+
 线上试玩：<https://anomaly.lspstudio.app>（手动发布：`pnpm deploy:web`，发布地址和密钥放在本机的 `~/.lsp-games.env`，见 `scripts/deploy-site.mjs` 的文件头）。
 
 ## 检查
