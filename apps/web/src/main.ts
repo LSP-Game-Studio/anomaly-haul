@@ -2,13 +2,14 @@
 // 启动：WebGPU 在不在 → 渲染器 → @haul/game 的 Game（局外 → 潜入 → 结算……）→ 前几帧画完 → window.__ready。
 // 起不来（没有 WebGPU、渲染器报错）时显示 index.html 里那一页 DOM——这是唯一允许的 DOM 回退。
 // 存档：localStorage（anomaly-haul.meta）；读不了就放内存里。调试：window.__game（见 packages/game/src/game.ts 的 GameApi）。
+// 语言：?lang= → localStorage 的 lsp-lang → 浏览器偏好 → en。局外右下的换语言按钮存下选择、换掉地址里的 lang 重新载入。
 // 定格截图：?t=秒（固定步长走到 t 停住）；配 ?raid=1 / ?stress=N（见 game.ts 文件头）截局内画面。
 // 画质档：桌面不动；手机、平板自动降档。?q=low|mid|high 强制某一档（还有 sr= rt= dr=0，见引擎的 quality.ts）；当前档在 __game.state().quality。
 import type { BuildInfo } from '@dream/buildinfo';
 import { mountBuildBadge } from '@dream/buildinfo/badge';
 import { Renderer, WebGpuUnavailableError, createClock, createFrameLoop, createGpuContext } from '@dream/engine';
-import { language, missing, pickLanguage, setLanguage, t } from '@dream/i18n';
-import { Game } from '@haul/game';
+import { language, languageUrl, missing, pickLanguage, setLanguage, t } from '@dream/i18n';
+import { Game, otherLanguage } from '@haul/game';
 import type { GameApi, KeyValue } from '@haul/game';
 import en from '../../../locales/en.json';
 
@@ -36,11 +37,12 @@ function browserKv(): KeyValue {
 
 const kv = browserKv();
 const params = new URLSearchParams(location.search);
+const LANGUAGES = ['zh', 'en'];
 const lang = pickLanguage({
   search: location.search,
   stored: kv.getItem('lsp-lang'),
   preferred: navigator.languages,
-  supported: ['zh', 'en'],
+  supported: LANGUAGES,
   fallback: 'en',
 });
 if (params.has('lang')) {
@@ -92,7 +94,16 @@ async function boot(): Promise<void> {
     else fail(t('渲染器起不来'), t('显卡或驱动可能不支持。'), String(e));
     return;
   }
-  const game = await Game.create({ renderer, canvas, kv, params });
+  // 局外的换语言按钮：存下选择（各游戏和门户共用 lsp-lang），把地址里的 lang 换掉再重新载入（?lang= 排在存下的选择前面）
+  const switchLanguage = (next: string): void => {
+    try {
+      kv.setItem('lsp-lang', next);
+    } catch {
+      // 存不了就只换地址
+    }
+    location.replace(languageUrl(location.href, next));
+  };
+  const game = await Game.create({ renderer, canvas, kv, params, language: { next: otherLanguage(lang, LANGUAGES), go: switchLanguage } });
   window.__game = game.api();
   // ?t=秒：定格截图。不按真实时间走，每帧正好走 1/60 秒（内核一个 tick），走满 t 秒后时钟停住，再画几帧才置 __ready
   const freezeTicks = params.has('t') ? Math.max(0, Math.round(Number(params.get('t')) * 60) || 0) : -1;

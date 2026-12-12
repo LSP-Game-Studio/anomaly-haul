@@ -39,7 +39,7 @@ export async function open({ query = 'mute=1&fresh=1&seed=7', width = 1600, heig
   const browser = await puppeteer.launch({
     executablePath: findBrowser(),
     headless: !process.argv.includes('--headed'),
-    args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--disable-gpu-sandbox', `--window-size=${width},${height}`],
+    args: ['--lang=zh-CN', '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--disable-gpu-sandbox', `--window-size=${width},${height}`],
     defaultViewport: { width, height, deviceScaleFactor: 1 },
   });
   const problems = [];

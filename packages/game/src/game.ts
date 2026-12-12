@@ -3,7 +3,7 @@
 //   局内（raid）：键鼠 → Input → 内核按 60 Hz 走 → 事件换成特效和提示 → 场景、HUD 按插值画
 //   一局结束（撤离 / 阵亡）：停一拍 → 结算进局外存档（localStorage）→ 回局外
 //
-// 地址参数：?seed=数字 固定这一局的种子；?mute=1 静音；?fresh=1 不读存档。
+// 地址参数：?seed=数字 固定这一局的种子；?mute=1 静音；?fresh=1 不读存档。语言（?lang=）在入口定，局外的换语言按钮经 GameOptions.language 回到入口。
 //   调试：?raid=1 打开页面就开一局（不经局外）；
 //   ?stress=数字 压测：开一局、站到中庭、主角不死，身边一直保持这么多个追着打的敌人（打死就补），主角自己瞄最近的开火。不用任何输入，一直打下去。
 //   定格截图的 ?t=秒 在入口（apps/web/src/main.ts）。
@@ -22,7 +22,7 @@ import { Hud } from './hud';
 import { Level } from './level';
 import { FONT, applyLook } from './look';
 import { Screens } from './screens';
-import type { LastRaid, Tab } from './screens';
+import type { LanguageSwitch, LastRaid, Tab } from './screens';
 import { Sound } from './sound';
 import { GLYPHS } from './uikit';
 
@@ -36,6 +36,8 @@ export interface GameOptions {
   canvas: HTMLCanvasElement;
   kv: KeyValue;
   params: URLSearchParams;
+  /** 换语言（入口给：存下选择、换地址重新载入）；不给就没有换语言的按钮 */
+  language?: LanguageSwitch | null;
 }
 
 /** window.__game：调试和自检脚本用 */
@@ -140,6 +142,16 @@ export class Game {
         this.sound.play('click');
         this.showHideout();
       },
+      // 换语言会重新载入页面：先把局外存档写下去（平时每次改动都已经写了，这里再保一次）
+      language: o.language
+        ? {
+            next: o.language.next,
+            go: (lang) => {
+              this.save();
+              o.language!.go(lang);
+            },
+          }
+        : null,
     });
     // 局外的背景：镜头停在出生点上空
     this.actors.begin(sample);

@@ -1,6 +1,7 @@
 // 局外的界面：一块全屏的面板，三页——简报（第一次是任务说明，之后是上一局的账单）、图鉴（带出去过的奇物规程解封）、军械库。
-// 右下角"潜入"开下一局。都是 @dream/ui 的树；数据（局外存档、上一局的账单）变了才重建。
-import { t } from '@dream/i18n';
+// 右下角"潜入"开下一局，它左边是换语言的按钮（入口给了 hooks.language 才有）。都是 @dream/ui 的树；数据（局外存档、上一局的账单）变了才重建。
+// 换语言只放在局外：入口换语言是重新载入页面，局里载入会丢掉这一局；局外存档每次改动都当场写下了，载入不丢东西。
+import { languageName, t } from '@dream/i18n';
 import { box, col, row } from '@dream/ui';
 import type { Rgba, Ui, UiNode } from '@dream/ui';
 import { ANOMALIES, ANOMALY_IDS, CODEX_BONUS, EXFIL_NAME, EXFIL_NOTE, GEAR, canBuy, haulValue } from '@haul/kernel';
@@ -11,10 +12,26 @@ import { CARD, PANEL, anomalyCard, button, label, money, para } from './uikit';
 
 export type Tab = 'brief' | 'codex' | 'armory';
 
+/** 换语言（入口给）：按钮切到哪种语言、按下去怎么换（存下选择、换地址重新载入） */
+export interface LanguageSwitch {
+  /** 按钮切到的语言（按钮上写 languageName(next)，不翻译） */
+  readonly next: string;
+  go(lang: string): void;
+}
+
+/** 另一种语言：supported 里排在 current 后面的那一种（到头绕回第一种）；current 不在里面就是第一种不同于它的 */
+export function otherLanguage(current: string, supported: readonly string[]): string {
+  const i = supported.indexOf(current);
+  if (i >= 0) return supported[(i + 1) % supported.length]!;
+  return supported.find((l) => l !== current) ?? current;
+}
+
 export interface ScreenHooks {
   start(): void;
   buy(id: GearId): void;
   tab(t: Tab): void;
+  /** 不给就没有换语言的按钮 */
+  language?: LanguageSwitch | null;
 }
 
 export interface LastRaid {
@@ -100,9 +117,12 @@ export class Screens {
       meta.gear.length > 0
         ? t('第 {raid} 次潜入 · 已撤离 {exfils} 次 · 阵亡 {deaths} 次 · 起装：{gear}', { raid: meta.raids + 1, exfils: meta.extractions, deaths: meta.deaths, gear: gearList })
         : t('第 {raid} 次潜入 · 已撤离 {exfils} 次 · 阵亡 {deaths} 次', { raid: meta.raids + 1, exfils: meta.extractions, deaths: meta.deaths });
+    // 换语言的按钮插在弹性空白和"潜入"之间：空白让出它的宽，别的控件位置不变
+    const lang = this.hooks.language ?? null;
     const footer = row({ layout: { gap: 14, align: 'center' } }, [
       para(footerText, 12, UI.inkSoft),
       box({ layout: { grow: 1 } }),
+      ...(lang !== null ? [button('lang-switch', languageName(lang.next), () => lang.go(lang.next))] : []),
       button('start-raid', t('潜入  ▶  Enter'), () => this.hooks.start(), { primary: true, size: 18, height: 52, width: 230 }),
     ]);
 
