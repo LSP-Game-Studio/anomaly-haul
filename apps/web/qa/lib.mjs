@@ -27,12 +27,15 @@ function findBrowser() {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** 打开游戏。query：地址参数（缺省静音、不读存档、固定种子） */
+/** 打开游戏。query：地址参数（缺省静音、不读存档、固定种子）；命令行 --lang <代码> 可附带语言参数 */
 export async function open({ query = 'mute=1&fresh=1&seed=7', width = 1600, height = 900 } = {}) {
+  const langIdx = process.argv.indexOf('--lang');
+  const cliLang = langIdx >= 0 ? process.argv[langIdx + 1] : undefined;
+  const fullQuery = cliLang && !/(^|&)lang=/.test(query) ? `${query}&lang=${encodeURIComponent(cliLang)}` : query;
   mkdirSync(outDir, { recursive: true });
   const server = await createServer({ root: app, logLevel: 'error', server: { port: 0, host: '127.0.0.1' } });
   await server.listen();
-  const url = `http://127.0.0.1:${server.httpServer.address().port}/?${query}`;
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/?${fullQuery}`;
   const browser = await puppeteer.launch({
     executablePath: findBrowser(),
     headless: !process.argv.includes('--headed'),

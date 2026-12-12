@@ -1,5 +1,5 @@
 // 界面的小零件：字体、按钮、面板的外观、奇物卡。局内的 HUD 和局外的各屏都用它们搭（@dream/ui 的树，显卡画，整页没有 DOM）。
-import { t } from '@dream/i18n';
+import { isSourceLanguage, t } from '@dream/i18n';
 import { box, col, row, text } from '@dream/ui';
 import type { Font, Look, Rgba, UiNode } from '@dream/ui';
 import { ANOMALIES, TIER_LABEL } from '@haul/kernel';
@@ -69,14 +69,22 @@ export function anomalyCard(o: AnomalyCardOptions): UiNode {
   const tier = TIER_LOOK[a.tier];
   const s = o.size ?? 11.5;
   const inner = o.width - 20;
-  const head = row({ layout: { gap: 6, align: 'center' } }, [
-    text(a.code, { font: mono(s - 1), color: tier.ui, wrap: false }),
-    label(t(a.name), s + 2.5, o.dim ? UI.inkSoft : UI.ink, 800),
-    box({ layout: { grow: 1 } }),
-    label(money(a.value), s + 0.5, UI.warn, 700),
-  ]);
-  const tierLine = row({ layout: { gap: 6, align: 'center' } }, [
+  const compactEn = !isSourceLanguage() && o.width < 220;
+  const head = compactEn
+    ? row({ layout: { gap: 4, align: 'center' } }, [
+        label(t(a.name), s + 1, o.dim ? UI.inkSoft : UI.ink, 800),
+        box({ layout: { grow: 1 } }),
+        label(money(a.value), s, UI.warn, 700),
+      ])
+    : row({ layout: { gap: 6, align: 'center' } }, [
+        text(a.code, { font: mono(s - 1), color: tier.ui, wrap: false }),
+        label(t(a.name), s + 2.5, o.dim ? UI.inkSoft : UI.ink, 800),
+        box({ layout: { grow: 1 } }),
+        label(money(a.value), s + 0.5, UI.warn, 700),
+      ]);
+  const tierLine = row({ layout: { gap: compactEn ? 5 : 6, align: 'center' } }, [
     box({ look: { fill: tier.ui, radius: 3 }, layout: { width: 6, height: 6 } }),
+    ...(compactEn ? [text(a.code, { font: mono(s - 1.5), color: tier.ui, wrap: false })] : []),
     label(t(TIER_LABEL[a.tier]), s - 1, tier.ui, 700),
     ...(o.tag ? [box({ look: { fill: [o.tag.color[0], o.tag.color[1], o.tag.color[2], 0.18], radius: 4, border: { width: 1, color: o.tag.color } }, layout: { padding: [1, 6] } }, [label(o.tag.text, s - 1.5, o.tag.color, 700)])] : []),
   ]);
