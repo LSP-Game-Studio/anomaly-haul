@@ -2,6 +2,7 @@
 // 只读内核：每个 tick 的事件（raid.events）在 onEvents 里换成特效和声音；每帧在 render 里把跟着状态走的东西（预警、曳光、主角身上的力场）摆好。
 import type { Beam, FrameClock, GroundMark, Instance, Mesh, PointLight, Renderer } from '@dream/engine';
 import type { Vec3 } from '@dream/format';
+import { isSourceLanguage, t } from '@dream/i18n';
 import { box, buildMesh } from '@dream/procgen';
 import { ANOMALIES, ENEMIES, RULES, has, raycast } from '@haul/kernel';
 import type { Raid, RaidEvent } from '@haul/kernel';
@@ -10,7 +11,11 @@ import { ENEMY_BULLET, ENEMY_LOOK, PLAYER_BULLET, TELEGRAPH, TELEGRAPH_SNIPER, T
 import type { Sound } from './sound';
 
 /** 飘字要用的字（数字之外） */
-export const FLOAT_GLYPHS = '0123456789+-$!弹反尖啸冻结解熔毁天罚回声血爆封箱已拒绝';
+const ZH_FLOAT_GLYPHS = '0123456789+-$!弹反尖啸冻结解熔毁天罚回声血爆封箱已拒绝'; // i18n-ignore
+const EN_FLOAT_GLYPHS = '0123456789+-$!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+export function floatGlyphs(): string {
+  return isSourceLanguage() ? ZH_FLOAT_GLYPHS : EN_FLOAT_GLYPHS;
+}
 
 const m4 = (x: number, y: number, z: number, s = 1): Float32Array => new Float32Array([s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, x, y, z, 1]);
 
@@ -102,7 +107,7 @@ export class Effects {
           this.sparks(mx, h, my, c, 3, 4);
           if (ev.byPlayer) {
             if (!ev.echo) this.actors.playerShot();
-            else this.text('回声', ev.x, ev.y, 2.1, [0.7, 0.8, 1], 0.016);
+            else this.text(t('回声'), ev.x, ev.y, 2.1, [0.7, 0.8, 1], 0.016);
             this.sound.play(ev.silent ? 'shotSilent' : 'shot');
             this.shake = Math.max(this.shake, 0.0025);
           } else if (Math.hypot(ev.x - p.x, ev.y - p.y) < 30) this.sound.play('enemyShot', 0.5);
@@ -138,7 +143,7 @@ export class Effects {
           if (ev.ricochet) this.sound.play('ricochet', 0.35);
           break;
         case 'reflect':
-          this.text('弹反!', ev.x, ev.y, 2.1, [0.9, 0.5, 1], 0.024, true);
+          this.text(t('弹反!'), ev.x, ev.y, 2.1, [0.9, 0.5, 1], 0.024, true);
           this.r.lights.flash({ position: [ev.x, 1.2, ev.y], color: [0.8, 0.4, 1], intensity: 2, radius: 5, life: 0.12 });
           this.sparks(ev.x, 1.2, ev.y, [1.6, 0.7, 2], 10);
           this.clock()?.hitStop(0.025);
@@ -151,11 +156,11 @@ export class Effects {
           this.ring(ev.x, ev.y, 2.4, g, 0.5);
           this.text(`+$${ANOMALIES[ev.id].value}`, ev.x, ev.y, 2.3, [1, 0.9, 0.4], 0.026, true);
           this.sound.play(ANOMALIES[ev.id].tier === 'stable' || ANOMALIES[ev.id].tier === 'variant' ? 'pickup' : 'pickupBig');
-          if (ev.sealed) this.text('封箱', ev.x, ev.y, 1.8, [0.6, 0.9, 1], 0.018);
+          if (ev.sealed) this.text(t('封箱'), ev.x, ev.y, 1.8, [0.6, 0.9, 1], 0.018);
           break;
         }
         case 'seal':
-          this.text(ev.sealed ? '封箱' : '解封', p.x, p.y, 2.2, [0.6, 0.9, 1], 0.02);
+          this.text(ev.sealed ? t('封箱') : t('解封'), p.x, p.y, 2.2, [0.6, 0.9, 1], 0.02);
           this.sound.play('seal');
           break;
         case 'drop':
@@ -171,12 +176,12 @@ export class Effects {
           break;
         case 'scream':
           for (const k of [0.25, 0.5, 0.75, 1]) this.ring(ev.x, ev.y, RULES.idol.stunRadius * 2.4 * k, [2, 1.6, 0.3], 0.35 + k * 0.5);
-          this.text('尖啸!', ev.x, ev.y, 2.5, [1, 0.85, 0.2], 0.034, true);
+          this.text(t('尖啸!'), ev.x, ev.y, 2.5, [1, 0.85, 0.2], 0.034, true);
           this.shake = Math.max(this.shake, 0.014);
           this.sound.play('scream');
           break;
         case 'freeze':
-          this.text('冻结!', p.x, p.y, 2.5, [0.6, 0.9, 1.4], 0.034, true);
+          this.text(t('冻结!'), p.x, p.y, 2.5, [0.6, 0.9, 1.4], 0.034, true);
           this.r.particles.burst({ position: [p.x, 1, p.y], count: 36, spread: Math.PI, speed: [0.5, 3], life: [0.4, 1.0], size: [0.05, 0.12], color: [0.8, 1.4, 2, 1], gravity: 1, drag: 3, additive: 1, shape: 'dot' });
           this.sound.play('freeze');
           break;
@@ -185,7 +190,7 @@ export class Effects {
           this.sound.play('thaw');
           break;
         case 'meltdown':
-          this.text('熔毁!', ev.x, ev.y, 2.6, [0.5, 1, 2], 0.04, true);
+          this.text(t('熔毁!'), ev.x, ev.y, 2.6, [0.5, 1, 2], 0.04, true);
           this.r.particles.burst({ position: [ev.x, 1, ev.y], count: 90, spread: Math.PI, speed: [2, 14], life: [0.3, 0.9], size: [0.06, 0.2], color: [0.6, 1.6, 3, 1], gravity: 2, drag: 2, additive: 1, shape: 'spark', stretch: 0.03 });
           this.r.lights.flash({ position: [ev.x, 1.5, ev.y], color: [0.4, 0.8, 1.6], intensity: 5, radius: 16, life: 0.45 });
           this.ring(ev.x, ev.y, RULES.core.blastRadius, [0.6, 1.6, 3], 0.6);
@@ -195,12 +200,12 @@ export class Effects {
           break;
         case 'nova':
           this.ring(ev.x, ev.y, RULES.chalice.novaRadius, [2.4, 0.3, 0.4], 0.45);
-          this.text('血爆', ev.x, ev.y, 2.4, [1, 0.3, 0.4], 0.022);
+          this.text(t('血爆'), ev.x, ev.y, 2.4, [1, 0.3, 0.4], 0.022);
           this.r.lights.flash({ position: [ev.x, 1.2, ev.y], color: [1, 0.2, 0.3], intensity: 2.4, radius: 9, life: 0.25 });
           this.sound.play('nova');
           break;
         case 'strikeWarn':
-          this.text('天罚', ev.x, ev.y, 2.6, [1, 0.5, 1], 0.028, true);
+          this.text(t('天罚'), ev.x, ev.y, 2.6, [1, 0.5, 1], 0.028, true);
           this.sound.play('strikeWarn');
           break;
         case 'strike':

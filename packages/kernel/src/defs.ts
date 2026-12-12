@@ -1,3 +1,4 @@
+// i18n: strings
 // 数值表：主角、配枪、敌人、撤离、军械库。调平衡只动这一个文件（和 anomalies.ts 的 RULES）。
 import type { ExfilId } from './map';
 

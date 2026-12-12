@@ -1,6 +1,7 @@
 // 局内的界面：左上生命和弹药、身上各条规程的读数（热量、被直视、站定、倒计时），右上时间和身家，右侧撤离点的方位，
 // 下方一排背包卡和隔离箱（增益一直看得见，规程没解封的是 [数据删除]），卡上方是交互 / 撤离的读条，上中是一闪而过的提示。
 // 每帧在变的数都是 Cell（改了只改实例行）；背包换了东西、提示换了字才重建树。
+import { t } from '@dream/i18n';
 import { bar, box, cell, col, glyphs, row } from '@dream/ui';
 import { hex } from '@dream/ui';
 import type { Cell, Rgba, Ui, UiNode } from '@dream/ui';
@@ -127,25 +128,25 @@ export class Hud {
     if (raid.exfil !== null) {
       this.progress.set(Math.min(1, raid.exfil.progress / raid.exfil.need));
       this.progressText.set(`${Math.max(0, raid.exfil.need - raid.exfil.progress).toFixed(1)}s`);
-      prompt = `撤离中 · ${EXFIL_NAME[raid.exfil.id]}`;
+      prompt = t('撤离中 · {exfil}', { exfil: t(EXFIL_NAME[raid.exfil.id]) });
       showBar = true;
     } else if (raid.interact !== null) {
       this.progress.set(Math.min(1, raid.interact.progress / raid.interact.need));
       this.progressText.set(`${Math.max(0, raid.interact.need - raid.interact.progress).toFixed(1)}s`);
-      prompt = raid.interact.kind === 'pod' ? '开启收容舱……' : raid.interact.kind === 'crate' ? '开启补给箱……' : '拉闸……';
+      prompt = raid.interact.kind === 'pod' ? t('开启收容舱……') : raid.interact.kind === 'crate' ? t('开启补给箱……') : t('拉闸……');
       showBar = true;
     } else if (raid.exfilAt !== null && !exfilOpen(raid, raid.exfilAt)) {
-      prompt = raid.exfilAt === 'elevator' ? '电梯没通电：去东南角配电室拉闸' : '货运门已封死（警报）';
+      prompt = raid.exfilAt === 'elevator' ? t('电梯没通电：去东南角配电室拉闸') : t('货运门已封死（警报）');
     } else if (raid.exfilAt === 'zipline') {
-      prompt = '[E] 站定按住 · 乘滑索撤离（只带得走隔离箱 + 最值钱的 2 件）';
+      prompt = t('[E] 站定按住 · 乘滑索撤离（只带得走隔离箱 + 最值钱的 2 件）');
     } else if (raid.nearby !== null) {
       const n = raid.nearby;
       if (n.kind === 'pod') {
         const a = ANOMALIES[raid.pods[n.index]!.anomaly];
-        prompt = `[E] 站定按住 · 开启收容舱 ${a.code} ${a.name}`;
-      } else if (n.kind === 'crate') prompt = '[E] 站定按住 · 开启补给箱（急救针 + 现金）';
-      else if (n.kind === 'switch') prompt = '[E] 站定按住 · 拉闸（电梯通电，全区警报）';
-      else prompt = `[E] 拾起 ${ANOMALIES[raid.drops[n.index]!.id].name}`;
+        prompt = t('[E] 站定按住 · 开启收容舱 {code} {name}', { code: a.code, name: t(a.name) });
+      } else if (n.kind === 'crate') prompt = t('[E] 站定按住 · 开启补给箱（急救针 + 现金）');
+      else if (n.kind === 'switch') prompt = t('[E] 站定按住 · 拉闸（电梯通电，全区警报）');
+      else prompt = t('[E] 拾起 {name}', { name: t(ANOMALIES[raid.drops[n.index]!.id].name) });
     }
 
     // 撤离点的方位
@@ -213,12 +214,12 @@ export class Hud {
 
   private meters(raid: Raid): Meter[] {
     const out: Meter[] = [];
-    if (has(raid, 'idol') || has(raid, 'frost')) out.push({ key: 'still', label: has(raid, 'frost') ? '站定 → 冻结' : '站定 → 尖啸', value: this.still, color: UI.bad });
-    if (has(raid, 'core')) out.push({ key: 'heat', label: '核芯热量', value: this.heat, color: UI.accent });
-    if (has(raid, 'eye')) out.push({ key: 'gaze', label: '被直视', value: this.gaze, color: [1, 0.35, 1, 1] });
-    if (has(raid, 'gravity')) out.push({ key: 'reflect', label: '弹反充能', value: this.reflect, color: [0.7, 0.4, 1, 1] });
-    if (has(raid, 'homing')) out.push({ key: 'fuse', label: '归巢倒计时', value: this.fuse, color: UI.warn, text: this.fuseText });
-    if (has(raid, 'watch')) out.push({ key: 'wave', label: '下一波增援', value: this.wave, color: UI.warn, text: this.waveText });
+    if (has(raid, 'idol') || has(raid, 'frost')) out.push({ key: 'still', label: has(raid, 'frost') ? t('站定 → 冻结') : t('站定 → 尖啸'), value: this.still, color: UI.bad });
+    if (has(raid, 'core')) out.push({ key: 'heat', label: t('核芯热量'), value: this.heat, color: UI.accent });
+    if (has(raid, 'eye')) out.push({ key: 'gaze', label: t('被直视'), value: this.gaze, color: [1, 0.35, 1, 1] });
+    if (has(raid, 'gravity')) out.push({ key: 'reflect', label: t('弹反充能'), value: this.reflect, color: [0.7, 0.4, 1, 1] });
+    if (has(raid, 'homing')) out.push({ key: 'fuse', label: t('归巢倒计时'), value: this.fuse, color: UI.warn, text: this.fuseText });
+    if (has(raid, 'watch')) out.push({ key: 'wave', label: t('下一波增援'), value: this.wave, color: UI.warn, text: this.waveText });
     return out;
   }
 
@@ -230,18 +231,18 @@ export class Hud {
 
     const vitals = col({ look: PANEL, layout: { inset: { left: pad, top: pad }, padding: [10, 12], gap: 7, width: 286 } }, [
       row({ layout: { gap: 8, align: 'center' } }, [
-        label('生命', 12, UI.inkSoft, 700),
+        label(t('生命'), 12, UI.inkSoft, 700),
         bar(this.hp, { id: 'hud-hp', trail: this.hpLag, fill: UI.hp, back: UI.hpBack, radius: 4, layout: { grow: 1, height: 14 } }),
         glyphs(this.hpText, { font: num, color: UI.ink, reserve: 3, align: 'end' }),
       ]),
       row({ layout: { gap: 10, align: 'center' } }, [
-        label('弹匣', 12, UI.inkSoft, 700),
+        label(t('弹匣'), 12, UI.inkSoft, 700),
         glyphs(this.ammoText, { id: 'hud-ammo', font: num, color: this.ammoColor, reserve: 5 }),
-        label('急救针', 12, UI.inkSoft, 700),
+        label(t('急救针'), 12, UI.inkSoft, 700),
         glyphs(this.medText, { id: 'hud-med', font: num, color: UI.good, reserve: 2 }),
-        ...(raid.gear.has('decoy') ? [label('诱饵', 12, UI.inkSoft, 700), glyphs(this.decoyText, { font: num, color: UI.accent, reserve: 2 })] : []),
+        ...(raid.gear.has('decoy') ? [label(t('诱饵'), 12, UI.inkSoft, 700), glyphs(this.decoyText, { font: num, color: UI.accent, reserve: 2 })] : []),
       ]),
-      row({ layout: { gap: 8, align: 'center' } }, [label('冲刺', 12, has(raid, 'anchor') ? UI.bad : UI.inkSoft, 700), has(raid, 'anchor') ? label('铅锚：不能冲刺', 11.5, UI.bad, 700) : bar(this.dash, { fill: UI.accent, back: UI.barBack, radius: 3, layout: { grow: 1, height: 6 } })]),
+      row({ layout: { gap: 8, align: 'center' } }, [label(t('冲刺'), 12, has(raid, 'anchor') ? UI.bad : UI.inkSoft, 700), has(raid, 'anchor') ? label(t('铅锚：不能冲刺'), 11.5, UI.bad, 700) : bar(this.dash, { fill: UI.accent, back: UI.barBack, radius: 3, layout: { grow: 1, height: 6 } })]),
       ...this.meters(raid).map((m) =>
         row({ key: `m-${m.key}`, layout: { gap: 8, align: 'center' } }, [
           label(m.label, 11.5, UI.warn, 700),
@@ -252,10 +253,10 @@ export class Hud {
     ]);
 
     const status = col({ look: PANEL, layout: { padding: [10, 12], gap: 5, width: 226 } }, [
-      row({ layout: { gap: 8, align: 'center' } }, [label('潜入时间', 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.timeText, { font: num, color: UI.ink, reserve: 5, align: 'end' })]),
-      row({ layout: { gap: 8, align: 'center' } }, [label('身上的奇物', 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.haulText, { id: 'hud-haul', font: num, color: UI.warn, reserve: 8, align: 'end' })]),
-      row({ layout: { gap: 8, align: 'center' } }, [label('现金', 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.cashText, { id: 'hud-cash', font: num, color: UI.good, reserve: 8, align: 'end' })]),
-      ...(raid.alarm ? [box({ look: { fill: [UI.bad[0], UI.bad[1], UI.bad[2], 0.22], radius: 4, border: { width: 1, color: UI.bad } }, layout: { padding: [3, 8], align: 'center' } }, [label('全区警报', 12, UI.bad, 800)])] : []),
+      row({ layout: { gap: 8, align: 'center' } }, [label(t('潜入时间'), 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.timeText, { font: num, color: UI.ink, reserve: 5, align: 'end' })]),
+      row({ layout: { gap: 8, align: 'center' } }, [label(t('身上的奇物'), 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.haulText, { id: 'hud-haul', font: num, color: UI.warn, reserve: 8, align: 'end' })]),
+      row({ layout: { gap: 8, align: 'center' } }, [label(t('现金'), 12, UI.inkSoft, 700), box({ layout: { grow: 1 } }), glyphs(this.cashText, { id: 'hud-cash', font: num, color: UI.good, reserve: 8, align: 'end' })]),
+      ...(raid.alarm ? [box({ look: { fill: [UI.bad[0], UI.bad[1], UI.bad[2], 0.22], radius: 4, border: { width: 1, color: UI.bad } }, layout: { padding: [3, 8], align: 'center' } }, [label(t('全区警报'), 12, UI.bad, 800)])] : []),
     ]);
 
     const navRow = (key: string, name: string, color: Rgba, note: string, noteColor: Rgba): UiNode =>
@@ -268,13 +269,13 @@ export class Hud {
       ]);
     const exColor: Record<ExfilId, Rgba> = { heli: UI.good, elevator: UI.accent, zipline: UI.warn, freight: UI.inkSoft };
     const nav = col({ look: { ...PANEL, fill: UI.panelSoft }, layout: { padding: [8, 12], gap: 5, width: 226 } }, [
-      label('撤离点', 11, UI.inkDim, 700),
+      label(t('撤离点'), 11, UI.inkDim, 700),
       ...exfilList(raid).map((ex) => {
         const open = exfilOpen(raid, ex.id);
-        return navRow(ex.id, EXFIL_NAME[ex.id], exColor[ex.id], open ? '可用' : ex.id === 'elevator' ? '需拉闸' : '已封', open ? UI.good : UI.bad);
+        return navRow(ex.id, t(EXFIL_NAME[ex.id]), exColor[ex.id], open ? t('可用') : ex.id === 'elevator' ? t('需拉闸') : t('已封'), open ? UI.good : UI.bad);
       }),
-      ...(!raid.powerOn ? [navRow('switch', '配电闸', UI.bad, '', UI.inkDim)] : []),
-      ...(!raid.pods[raid.pods.length - 1]!.opened ? [navRow('altar', '金库祭坛', [1, 0.36, 0.63, 1], '', UI.inkDim)] : []),
+      ...(!raid.powerOn ? [navRow('switch', t('配电闸'), UI.bad, '', UI.inkDim)] : []),
+      ...(!raid.pods[raid.pods.length - 1]!.opened ? [navRow('altar', t('金库祭坛'), [1, 0.36, 0.63, 1], '', UI.inkDim)] : []),
     ]);
 
     const side = col({ layout: { inset: { right: pad, top: pad }, gap: 8, width: 226 } }, [status, nav, this.minimap(raid)]);
@@ -286,7 +287,7 @@ export class Hud {
     const cards: UiNode[] = [];
     for (let i = 0; i < raid.packSlots; i++) {
       const it = raid.pack[i];
-      if (it === undefined) cards.push(emptySlot(cw, `背包 ${i + 1}`, '空', `pack-${i}`));
+      if (it === undefined) cards.push(emptySlot(cw, t('背包 {n}', { n: i + 1 }), t('空'), `pack-${i}`));
       else {
         const sealable = ANOMALIES[it.id].sealable;
         cards.push(
@@ -297,7 +298,7 @@ export class Hud {
             key: `pack-${it.uid}`,
             nodeId: `pack-${i}`,
             onTap: () => this.hooks.seal(i),
-            footer: label(`[${i + 1}] ${sealable ? '放进隔离箱' : '不肯进箱'} · [Shift+${i + 1}] 丢下`, 10, UI.inkDim, 700),
+            footer: label(t('[{n}] {action} · [Shift+{n}] 丢下', { n: i + 1, action: sealable ? t('放进隔离箱') : t('不肯进箱') }), 10, UI.inkDim, 700),
           }),
         );
       }
@@ -305,8 +306,8 @@ export class Hud {
     for (let i = 0; i < raid.caseSlots; i++) {
       const it = raid.sealed[i];
       const key = i === 0 ? 'Z' : 'X';
-      if (it === undefined) cards.push(emptySlot(cw, `隔离箱 ${i + 1}`, '箱里的奇物：增益和规程都停摆，阵亡也带得回', `case-${i}`));
-      else cards.push(anomalyCard({ id: it.id, known: known.has(it.id), width: cw, dim: true, key: `case-${it.uid}`, nodeId: `case-${i}`, onTap: () => this.hooks.unseal(i), tag: { text: '隔离中', color: UI.accent }, footer: label(`[${key}] 取回背包`, 10, UI.inkDim, 700) }));
+      if (it === undefined) cards.push(emptySlot(cw, t('隔离箱 {n}', { n: i + 1 }), t('箱里的奇物：增益和规程都停摆，阵亡也带得回'), `case-${i}`));
+      else cards.push(anomalyCard({ id: it.id, known: known.has(it.id), width: cw, dim: true, key: `case-${it.uid}`, nodeId: `case-${i}`, onTap: () => this.hooks.unseal(i), tag: { text: t('隔离中'), color: UI.accent }, footer: label(t('[{key}] 取回背包', { key }), 10, UI.inkDim, 700) }));
     }
     const deck = row({ layout: { inset: { left: pad, right: pad, bottom: pad }, gap, justify: 'center', align: 'end' } }, cards);
 
@@ -324,16 +325,16 @@ export class Hud {
         ? null
         : box({ id: 'hud-toast', look: { ...PANEL, border: { width: 1, color: toastColor } }, layout: { inset: { left: (W - 640) / 2, top: pad }, width: 640, padding: [9, 16], align: 'center' }, transition: { opacity: 0.15 } }, [para(toast, 14.5, toastColor)]);
 
-    const hint = box({ layout: { inset: { left: pad, bottom: 4 } } }, [label('WASD 移动 · 鼠标瞄准 / 左键开火 · 空格冲刺 · E 交互（站定按住）· R 换弹 · Q 急救针 · G 诱饵 · 1–4 封箱 · Shift+1–4 丢下 · Z/X 取回', 9.5, UI.inkDim)]);
+    const hint = box({ layout: { inset: { left: pad, bottom: 4 } } }, [label(t('WASD 移动 · 鼠标瞄准 / 左键开火 · 空格冲刺 · E 交互（站定按住）· R 换弹 · Q 急救针 · G 诱饵 · 1–4 封箱 · Shift+1–4 丢下 · Z/X 取回'), 9.5, UI.inkDim)]);
 
-    const veil = box({ hidden: this.veilHidden, look: { fill: [0.3, 0.7, 1, 0.16] }, layout: { inset: { left: 0, top: 0, right: 0, bottom: 0 }, padding: [150, 0], align: 'center' } }, [label('冻  结', 40, [0.75, 0.92, 1, 0.95], 800), label('别停步——动不了、开不了枪，等它化开', 14, [0.75, 0.92, 1, 0.9], 700)]);
+    const veil = box({ hidden: this.veilHidden, look: { fill: [0.3, 0.7, 1, 0.16] }, layout: { inset: { left: 0, top: 0, right: 0, bottom: 0 }, padding: [150, 0], align: 'center' } }, [label(t('冻  结'), 40, [0.75, 0.92, 1, 0.95], 800), label(t('别停步——动不了、开不了枪，等它化开'), 14, [0.75, 0.92, 1, 0.9], 700)]);
 
     const pause = this.paused
       ? box({ id: 'pause', look: { fill: UI.veil }, layout: { inset: { left: 0, top: 0, right: 0, bottom: 0 }, justify: 'center', align: 'center' } }, [
           col({ look: PANEL, layout: { padding: [22, 28], gap: 14, align: 'center', width: 420 } }, [
-            label('行动暂停', 24, UI.ink, 800),
-            para('放弃 = 按阵亡结算：背包里的和局里的现金都丢，只带回隔离箱。', 13, UI.inkSoft),
-            row({ layout: { gap: 12 } }, [button('pause-resume', '继续  Esc', () => this.hooks.resume(), { primary: true, width: 170 }), button('pause-abandon', '放弃行动', () => this.hooks.abandon(), { width: 170 })]),
+            label(t('行动暂停'), 24, UI.ink, 800),
+            para(t('放弃 = 按阵亡结算：背包里的和局里的现金都丢，只带回隔离箱。'), 13, UI.inkSoft),
+            row({ layout: { gap: 12 } }, [button('pause-resume', t('继续  Esc'), () => this.hooks.resume(), { primary: true, width: 170 }), button('pause-abandon', t('放弃行动'), () => this.hooks.abandon(), { width: 170 })]),
           ]),
         ])
       : null;

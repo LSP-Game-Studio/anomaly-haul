@@ -9,6 +9,7 @@
 //   定格截图的 ?t=秒 在入口（apps/web/src/main.ts）。
 // 调试：window.__game（state / start / teleport / give / hold / bot / tap / tab……见 GameApi），自检脚本（apps/web/qa）用它开一局照剧本走。
 import type { FrameClock, Renderer } from '@dream/engine';
+import { t } from '@dream/i18n';
 import { createCanvasMeasure, createUi } from '@dream/ui';
 import type { Ui } from '@dream/ui';
 import { ANOMALIES, DT, EXFIL_NAME, abandon, buy, createRaid, emptyInput, haulValue, isSolid, lineOfSight, loadMeta, saveMeta, settle, spawnEnemy, step } from '@haul/kernel';
@@ -16,7 +17,7 @@ import type { AnomalyId, EnemyKind, GearId, Input, Meta, Raid, RaidEvent } from 
 import { Bot } from '@haul/sim';
 import type { BotPlan } from '@haul/sim';
 import { Actors } from './actors';
-import { Effects, FLOAT_GLYPHS } from './fx';
+import { Effects, floatGlyphs } from './fx';
 import { Hud } from './hud';
 import { Level } from './level';
 import { FONT, applyLook } from './look';
@@ -152,7 +153,7 @@ export class Game {
     const r = o.renderer;
     applyLook(r);
     await r.floatText.setFont(FONT);
-    await r.floatText.setGlyphs(FLOAT_GLYPHS);
+    await r.floatText.setGlyphs(floatGlyphs());
     const game = new Game(o);
     game.layout();
     game.showHideout();
@@ -243,7 +244,7 @@ export class Game {
     this.camX = this.raid.player.x;
     this.camY = this.raid.player.y;
     this.sound.play('exfil');
-    this.hud.toast('潜入开始。收容舱里的奇物背上就生效——增益写在卡上，规程要么背着试，要么带出去解封。', this.time, 'info', 5);
+    this.hud.toast(t('潜入开始。收容舱里的奇物背上就生效——增益写在卡上，规程要么背着试，要么带出去解封。'), this.time, 'info', 5);
   }
 
   private setPaused(v: boolean): void {
@@ -387,51 +388,78 @@ export class Game {
 
   /** 事件 → 上中的提示（声音和特效在 fx.ts） */
   private announce(raid: Raid, events: readonly RaidEvent[]): void {
-    const t = this.time;
+    const now = this.time;
     const known = (id: AnomalyId): boolean => this.meta.codex.includes(id);
     for (const ev of events) {
       switch (ev.type) {
         case 'pickup': {
           const a = ANOMALIES[ev.id];
           const big = a.tier === 'disaster' || a.tier === 'apex';
-          this.hud.toast(`${ev.sealed ? '已封入隔离箱' : '已收容'} ${a.code} ${a.name}（${a.value.toLocaleString('en-US')}）${known(ev.id) ? '' : ' —— 规程 [数据删除]：' + a.hint}${big ? '　收容失效，回收队出发了！' : ''}`, t, big ? 'bad' : 'good', big ? 6 : 4.5);
+          const status = ev.sealed ? t('已封入隔离箱') : t('已收容');
+          const base = t('{status} {code} {name}（{value}）', { status, code: a.code, name: t(a.name), value: a.value.toLocaleString('en-US') });
+          const red = known(ev.id) ? '' : t(' —— 规程 [数据删除]：{hint}', { hint: t(a.hint) });
+          const breach = big ? t('　收容失效，回收队出发了！') : '';
+          this.hud.toast(`${base}${red}${breach}`, now, big ? 'bad' : 'good', big ? 6 : 4.5);
           break;
         }
         case 'deny':
-          this.hud.toast(ev.reason === 'packFull' ? '背包和隔离箱都满了：Shift+数字丢下一件，或者数字键把一件放进隔离箱。' : ev.reason === 'caseFull' ? '隔离箱满了：Z / X 先取一件出来。' : ev.reason === 'unsealable' ? '它不肯进隔离箱。' : ev.reason === 'elevatorLocked' ? '电梯没通电：去东南角配电室拉闸。' : '货运门已封死。', t, 'warn');
+          this.hud.toast(
+            ev.reason === 'packFull'
+              ? t('背包和隔离箱都满了：Shift+数字丢下一件，或者数字键把一件放进隔离箱。')
+              : ev.reason === 'caseFull'
+                ? t('隔离箱满了：Z / X 先取一件出来。')
+                : ev.reason === 'unsealable'
+                  ? t('它不肯进隔离箱。')
+                  : ev.reason === 'elevatorLocked'
+                    ? t('电梯没通电：去东南角配电室拉闸。')
+                    : t('货运门已封死。'),
+            now,
+            'warn',
+          );
           break;
         case 'dashDenied':
-          this.hud.toast('铅锚把你钉在地上：冲不出去。', t, 'warn', 1.6);
+          this.hud.toast(t('铅锚把你钉在地上：冲不出去。'), now, 'warn', 1.6);
           break;
         case 'scream':
-          this.hud.toast(`你停下了——尖叫金像尖啸，${ev.pulled} 个守卫朝你赶来。`, t, 'bad', 3.4);
+          this.hud.toast(t('你停下了——尖叫金像尖啸，{count} 个守卫朝你赶来。', { count: ev.pulled }), now, 'bad', 3.4);
           break;
         case 'freeze':
-          this.hud.toast('你停下了——霜冻心核把你冻住了。', t, 'bad', 2.4);
+          this.hud.toast(t('你停下了——霜冻心核把你冻住了。'), now, 'bad', 2.4);
           break;
         case 'meltdown':
-          this.hud.toast('过载核芯熔毁！打得太密了：停火才散热。', t, 'bad', 3.4);
+          this.hud.toast(t('过载核芯熔毁！打得太密了：停火才散热。'), now, 'bad', 3.4);
           break;
         case 'strikeWarn':
-          this.hud.toast('被盯得太久：天罚落向你脚下，走开！', t, 'bad', 2);
+          this.hud.toast(t('被盯得太久：天罚落向你脚下，走开！'), now, 'bad', 2);
           break;
         case 'homingBlast':
-          this.hud.toast('归巢信标等不及了：它炸了，也没了。', t, 'bad', 3.4);
+          this.hud.toast(t('归巢信标等不及了：它炸了，也没了。'), now, 'bad', 3.4);
           break;
         case 'wave':
-          this.hud.toast(ev.reason === 'watch' ? '贪婪怀表替你叫来了一队增援。' : ev.reason === 'heli' ? '螺旋桨声引来了追兵：守住机坪！' : ev.reason === 'switch' ? '全区警报：所有人都在找你。' : '收容失效：回收队正朝你赶来。', t, 'warn', 3.4);
+          this.hud.toast(
+            ev.reason === 'watch'
+              ? t('贪婪怀表替你叫来了一队增援。')
+              : ev.reason === 'heli'
+                ? t('螺旋桨声引来了追兵：守住机坪！')
+                : ev.reason === 'switch'
+                  ? t('全区警报：所有人都在找你。')
+                  : t('收容失效：回收队正朝你赶来。'),
+            now,
+            'warn',
+            3.4,
+          );
           break;
         case 'alarm':
-          this.hud.toast('电闸拉下：电梯通电。全区警报，货运门封死。', t, 'bad', 4);
+          this.hud.toast(t('电闸拉下：电梯通电。全区警报，货运门封死。'), now, 'bad', 4);
           break;
         case 'hurt':
-          if (ev.back) this.hud.toast('背后中弹：逆向重力盒让它疼了一倍。', t, 'bad', 1.8);
+          if (ev.back) this.hud.toast(t('背后中弹：逆向重力盒让它疼了一倍。'), now, 'bad', 1.8);
           break;
         case 'exfilStart':
-          this.hud.toast(`${EXFIL_NAME[ev.id]}：待够时间就走。`, t, 'good', 2);
+          this.hud.toast(t('{exfil}：待够时间就走。', { exfil: t(EXFIL_NAME[ev.id]) }), now, 'good', 2);
           break;
         case 'over':
-          this.hud.toast(ev.extracted ? `撤离成功，带出 ${haulValue(raid.over!.kept).toLocaleString('en-US')}。` : '信号中断。', t, ev.extracted ? 'good' : 'bad', 3);
+          this.hud.toast(ev.extracted ? t('撤离成功，带出 {value}。', { value: haulValue(raid.over!.kept).toLocaleString('en-US') }) : t('信号中断。'), now, ev.extracted ? 'good' : 'bad', 3);
           break;
         default:
           break;

@@ -1,3 +1,4 @@
+// i18n: dev
 // 设施的地图：一张格子图（每格 CELL 米，实心 = 墙）。碰撞、视线、子弹、寻路都在格子上算。
 // 逻辑坐标 (x, y)：x 向右，y 向下，单位米；画面里是世界的 (x, 0, y)。
 import type { AnomalyTier } from './anomalies';

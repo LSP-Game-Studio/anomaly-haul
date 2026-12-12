@@ -1,4 +1,5 @@
 // 界面的小零件：字体、按钮、面板的外观、奇物卡。局内的 HUD 和局外的各屏都用它们搭（@dream/ui 的树，显卡画，整页没有 DOM）。
+import { t } from '@dream/i18n';
 import { box, col, row, text } from '@dream/ui';
 import type { Font, Look, Rgba, UiNode } from '@dream/ui';
 import { ANOMALIES, TIER_LABEL } from '@haul/kernel';
@@ -42,7 +43,7 @@ export function button(id: string, caption: string, onTap: () => void, o: { prim
 
 /** [数据删除] 的黑条 */
 export function redacted(width: number, size: number): UiNode {
-  return row({ layout: { gap: 6, align: 'center' } }, [box({ look: { fill: UI.redact, radius: 2, border: { width: 1, color: UI.cardEdge } }, layout: { width, height: size + 3 } }), label('[数据删除]', size, UI.inkDim, 700)]);
+  return row({ layout: { gap: 6, align: 'center' } }, [box({ look: { fill: UI.redact, radius: 2, border: { width: 1, color: UI.cardEdge } }, layout: { width, height: size + 3 } }), label(t('[数据删除]'), size, UI.inkDim, 700)]);
 }
 
 export interface AnomalyCardOptions {
@@ -70,19 +71,19 @@ export function anomalyCard(o: AnomalyCardOptions): UiNode {
   const inner = o.width - 20;
   const head = row({ layout: { gap: 6, align: 'center' } }, [
     text(a.code, { font: mono(s - 1), color: tier.ui, wrap: false }),
-    label(a.name, s + 2.5, o.dim ? UI.inkSoft : UI.ink, 800),
+    label(t(a.name), s + 2.5, o.dim ? UI.inkSoft : UI.ink, 800),
     box({ layout: { grow: 1 } }),
     label(money(a.value), s + 0.5, UI.warn, 700),
   ]);
   const tierLine = row({ layout: { gap: 6, align: 'center' } }, [
     box({ look: { fill: tier.ui, radius: 3 }, layout: { width: 6, height: 6 } }),
-    label(TIER_LABEL[a.tier], s - 1, tier.ui, 700),
+    label(t(TIER_LABEL[a.tier]), s - 1, tier.ui, 700),
     ...(o.tag ? [box({ look: { fill: [o.tag.color[0], o.tag.color[1], o.tag.color[2], 0.18], radius: 4, border: { width: 1, color: o.tag.color } }, layout: { padding: [1, 6] } }, [label(o.tag.text, s - 1.5, o.tag.color, 700)])] : []),
   ]);
-  const boon = row({ layout: { gap: 5 } }, [label('益', s - 0.5, UI.good, 800), box({ layout: { width: inner - 20 } }, [para(a.boon, s, UI.ink, 3)])]);
+  const boon = row({ layout: { gap: 5 } }, [label(t('益'), s - 0.5, UI.good, 800), box({ layout: { width: inner - 20 } }, [para(t(a.boon, a.vars), s, UI.ink, 3)])]);
   const rule = o.known
-    ? row({ layout: { gap: 5 } }, [label('规', s - 0.5, UI.bad, 800), box({ layout: { width: inner - 20 } }, [para(a.rule, s, UI.warn, 4)])])
-    : col({ layout: { gap: 3 } }, [row({ layout: { gap: 5, align: 'center' } }, [label('规', s - 0.5, UI.bad, 800), redacted(Math.min(90, inner - 110), s)]), box({ layout: { width: inner } }, [para(a.hint, s - 1, UI.inkDim, 3)])]);
+    ? row({ layout: { gap: 5 } }, [label(t('规'), s - 0.5, UI.bad, 800), box({ layout: { width: inner - 20 } }, [para(t(a.rule, a.vars), s, UI.warn, 4)])])
+    : col({ layout: { gap: 3 } }, [row({ layout: { gap: 5, align: 'center' } }, [label(t('规'), s - 0.5, UI.bad, 800), redacted(Math.min(90, inner - 110), s)]), box({ layout: { width: inner } }, [para(t(a.hint), s - 1, UI.inkDim, 3)])]);
   return col(
     {
       ...(o.key !== undefined ? { key: o.key } : {}),
