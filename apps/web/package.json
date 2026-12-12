@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@dream/engine": "workspace:*",
+    "@dream/i18n": "workspace:*",
     "@haul/game": "workspace:*",
     "@haul/kernel": "workspace:*"
   },

@@ -7,32 +7,18 @@
 import type { BuildInfo } from '@dream/buildinfo';
 import { mountBuildBadge } from '@dream/buildinfo/badge';
 import { Renderer, WebGpuUnavailableError, createClock, createFrameLoop, createGpuContext } from '@dream/engine';
+import { language, missing, pickLanguage, setLanguage, t } from '@dream/i18n';
 import { Game } from '@haul/game';
 import type { GameApi, KeyValue } from '@haul/game';
+import en from '../../../locales/en.json';
 
 declare global {
   interface Window {
     __ready?: boolean;
     __error?: string;
     __game?: GameApi;
+    __i18n?: { language: () => string; missing: () => string[] };
   }
-}
-
-/** 构建时注入（vite.config.ts 的 buildInfo 插件）：这一版的版本号 */
-declare const __BUILD__: BuildInfo;
-// 角上的版本号（点一下复制完整的版本号）；同时挂到 window.__BUILD__。?bare=1 时不显示
-const badge = mountBuildBadge(__BUILD__, { corner: 'br', copiedText: '已复制' });
-// 点过之后焦点交还画布：角标是个按钮，焦点留在它上面的话，之后按回车 / 空格会再点它一次
-badge?.addEventListener('click', () => document.getElementById('view')?.focus());
-
-function fail(title: string, text: string, detail = ''): void {
-  const box = document.getElementById('fallback')!;
-  document.getElementById('fallback-title')!.textContent = title;
-  document.getElementById('fallback-text')!.textContent = text;
-  document.getElementById('fallback-detail')!.textContent = detail;
-  box.classList.add('on');
-  (document.getElementById('view') as HTMLCanvasElement).style.display = 'none';
-  window.__error = `${title}：${text}${detail ? `\n${detail}` : ''}`;
 }
 
 /** localStorage；用不了（隐私模式、被禁）就放在内存里 */
@@ -48,9 +34,46 @@ function browserKv(): KeyValue {
   }
 }
 
+const kv = browserKv();
+const params = new URLSearchParams(location.search);
+const lang = pickLanguage({
+  search: location.search,
+  stored: kv.getItem('lsp-lang'),
+  preferred: navigator.languages,
+  supported: ['zh', 'en'],
+  fallback: 'en',
+});
+if (params.has('lang')) {
+  try {
+    kv.setItem('lsp-lang', lang);
+  } catch {
+    // 存不了就不存
+  }
+}
+setLanguage(lang, { en });
+window.__i18n = { language, missing };
+document.documentElement.lang = lang === 'zh' ? 'zh-Hans' : 'en';
+document.title = t('异常回收局 · Anomaly Haul');
+
+/** 构建时注入（vite.config.ts 的 buildInfo 插件）：这一版的版本号 */
+declare const __BUILD__: BuildInfo;
+// 角上的版本号（点一下复制完整的版本号）；同时挂到 window.__BUILD__。?bare=1 时不显示
+const badge = mountBuildBadge(__BUILD__, { corner: 'br', copiedText: t('已复制') });
+// 点过之后焦点交还画布：角标是个按钮，焦点留在它上面的话，之后按回车 / 空格会再点它一次
+badge?.addEventListener('click', () => document.getElementById('view')?.focus());
+
+function fail(title: string, text: string, detail = ''): void {
+  const box = document.getElementById('fallback')!;
+  document.getElementById('fallback-title')!.textContent = title;
+  document.getElementById('fallback-text')!.textContent = text;
+  document.getElementById('fallback-detail')!.textContent = detail;
+  box.classList.add('on');
+  (document.getElementById('view') as HTMLCanvasElement).style.display = 'none';
+  window.__error = `${t('{title}：{text}', { title, text })}${detail ? `\n${detail}` : ''}`;
+}
+
 async function boot(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const params = new URLSearchParams(location.search);
   let renderer: Renderer;
   try {
     const gpu = await createGpuContext(canvas);
@@ -65,11 +88,11 @@ async function boot(): Promise<void> {
       },
     });
   } catch (e) {
-    if (e instanceof WebGpuUnavailableError) fail('这个浏览器没有 WebGPU', '请用新版的 Chrome / Edge（桌面）打开。', String(e.message));
-    else fail('渲染器起不来', '显卡或驱动可能不支持。', String(e));
+    if (e instanceof WebGpuUnavailableError) fail(t('这个浏览器没有 WebGPU'), t('请用新版的 Chrome / Edge（桌面）打开。'), String(e.message));
+    else fail(t('渲染器起不来'), t('显卡或驱动可能不支持。'), String(e));
     return;
   }
-  const game = await Game.create({ renderer, canvas, kv: browserKv(), params });
+  const game = await Game.create({ renderer, canvas, kv, params });
   window.__game = game.api();
   // ?t=秒：定格截图。不按真实时间走，每帧正好走 1/60 秒（内核一个 tick），走满 t 秒后时钟停住，再画几帧才置 __ready
   const freezeTicks = params.has('t') ? Math.max(0, Math.round(Number(params.get('t')) * 60) || 0) : -1;
@@ -91,4 +114,4 @@ async function boot(): Promise<void> {
   wait();
 }
 
-boot().catch((e) => fail('启动失败', '打开控制台看详细的报错。', String(e instanceof Error ? (e.stack ?? e.message) : e)));
+boot().catch((e) => fail(t('启动失败'), t('打开控制台看详细的报错。'), String(e instanceof Error ? (e.stack ?? e.message) : e)));
