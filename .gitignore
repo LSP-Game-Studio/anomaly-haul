@@ -18,3 +18,6 @@ apps/web/qa/out/
 
 # Firebase 发布工具的本地缓存
 .firebase/
+
+# 工具的中间产物（多语言的出处表、截图）：不入库
+.cache/
